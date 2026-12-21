@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { consumableHookArgs } from "./types.js";
 import { internalMutation } from "./_generated/server.js";
 
 export const noop = internalMutation({
@@ -13,6 +14,12 @@ export const noop = internalMutation({
     isSandbox: v.optional(v.boolean()),
     sourceEventType: v.optional(v.string()),
   },
+  returns: v.null(),
+  handler: async () => null,
+});
+
+export const noopConsumable = internalMutation({
+  args: consumableHookArgs,
   returns: v.null(),
   handler: async () => null,
 });

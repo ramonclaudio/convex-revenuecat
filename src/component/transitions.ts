@@ -1,5 +1,6 @@
 import type { FunctionHandle, GenericMutationCtx } from "convex/server";
 import type { DataModel, Doc } from "./_generated/dataModel.js";
+import type { ConsumableHookArgs } from "./types.js";
 
 type MutationCtx = GenericMutationCtx<DataModel>;
 type EntitlementDoc = Doc<"entitlements">;
@@ -95,6 +96,19 @@ export async function snapshotEntitlements(
     result.set(appUserIds[i], active);
   }
   return result;
+}
+
+export async function fireConsumableHook(
+  ctx: MutationCtx,
+  handle: string,
+  args: ConsumableHookArgs,
+): Promise<void> {
+  const hook = handle as FunctionHandle<
+    "mutation" | "action",
+    ConsumableHookArgs,
+    unknown
+  >;
+  await ctx.scheduler.runAfter(0, hook, args);
 }
 
 export async function fireTransitionHooks(

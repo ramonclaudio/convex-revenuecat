@@ -745,3 +745,201 @@ describe("lifecycle hooks", () => {
     });
   });
 });
+
+describe("consumable hooks", () => {
+  // Adapted from https://www.revenuecat.com/docs/integrations/webhooks/sample-events
+  const purchase = {
+    ...createPurchasePayload({
+      id: "buy",
+      app_user_id: "buyer",
+      type: "NON_RENEWING_PURCHASE",
+      product_id: "2100_tokens",
+      entitlement_ids: [],
+      original_transaction_id: "tx1",
+    }),
+    transaction_id: "tx1",
+    expiration_at_ms: undefined,
+    price: 25.487,
+    price_in_purchased_currency: 32.99,
+    currency: "CAD",
+  };
+  const refund = {
+    ...purchase,
+    id: "refund",
+    type: "CANCELLATION",
+    cancel_reason: "CUSTOMER_SUPPORT",
+  };
+
+  function send(
+    t: ReturnType<typeof initConvexTest>,
+    payload: typeof purchase,
+    hooks?: { onConsumablePurchased?: string; onConsumableRefunded?: string },
+  ) {
+    const { id, type, app_user_id, environment, store } = payload;
+    return t.mutation(api.webhooks.process, {
+      event: { id, type, app_user_id, environment, store },
+      payload,
+      hooks,
+    });
+  }
+
+  test("two purchases of one product remain individually refundable", async () => {
+    const t = initConvexTest();
+    const handle = await handleFor(t, internal.lib.noopConsumable);
+    const hooks = {
+      onConsumablePurchased: handle,
+      onConsumableRefunded: handle,
+    };
+    await send(t, purchase, hooks);
+    await send(t, { ...purchase, event_timestamp_ms: Date.now() + 1 }, hooks);
+    await send(t, { ...purchase, id: "other_delivery" }, hooks);
+    await send(
+      t,
+      {
+        ...purchase,
+        id: "buy_again",
+        original_transaction_id: "tx2",
+        transaction_id: "tx2",
+        entitlement_ids: ["a", "b"],
+      },
+      hooks,
+    );
+    await send(t, refund, hooks);
+    await send(t, { ...refund, id: "refund_again" }, hooks);
+    const jobs = await scheduledJobsMatching(t, "noopConsumable");
+    expect(jobs.map((job) => job.args)).toMatchObject([
+      {
+        eventId: "buy",
+        appUserId: "buyer",
+        appId: "app_hooks",
+        productId: "2100_tokens",
+        store: "APP_STORE",
+        isSandbox: true,
+        transactionId: "tx1",
+        originalTransactionId: "tx1",
+        purchasedAtMs: purchase.purchased_at_ms,
+        eventTimestampMs: purchase.event_timestamp_ms,
+        priceUsd: 25.487,
+        priceInPurchasedCurrency: 32.99,
+        currency: "CAD",
+        sourceEventType: "NON_RENEWING_PURCHASE",
+      },
+      { eventId: "buy_again", transactionId: "tx2" },
+      {
+        eventId: "refund",
+        transactionId: "tx1",
+        sourceEventType: "CANCELLATION",
+      },
+    ]);
+    const rows = await t.query(api.subscriptions.getConsumables, {
+      appUserId: "buyer",
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.transactionId === "tx1")?.refundedAtMs).toBe(
+      refund.event_timestamp_ms,
+    );
+    expect(
+      rows.find((r) => r.transactionId === "tx2")?.refundedAtMs,
+    ).toBeUndefined();
+    const receipts = await t.run((ctx) =>
+      ctx.db.query("webhookEvents").collect(),
+    );
+    expect(receipts.filter((r) => r.eventId === "buy")).toHaveLength(1);
+  });
+
+  test.each([{ type: "REFUND" }, { type: "CANCELLATION", price: -1 }])(
+    "recognizes refund $type without a change in access",
+    async (event) => {
+      const t = initConvexTest();
+      const onConsumableRefunded = await handleFor(
+        t,
+        internal.lib.noopConsumable,
+      );
+      await send(t, purchase);
+      await send(
+        t,
+        { ...purchase, id: "ordinary", type: "CANCELLATION" },
+        { onConsumableRefunded },
+      );
+      await send(
+        t,
+        { ...purchase, ...event, id: "return" },
+        { onConsumableRefunded },
+      );
+      const jobs = await scheduledJobsMatching(t, "noopConsumable");
+      expect(jobs.map((job) => job.args.eventId)).toEqual(["return"]);
+    },
+  );
+
+  test("the first purchase webhook still fires after a REST import", async () => {
+    const t = initConvexTest();
+    const onConsumablePurchased = await handleFor(
+      t,
+      internal.lib.noopConsumable,
+    );
+    await t.mutation(api.sync.ingest, {
+      appUserId: "buyer",
+      subscriber: {
+        non_subscriptions: {
+          "2100_tokens": [
+            {
+              id: "rc1",
+              store_transaction_id: "tx1",
+              store: "app_store",
+              is_sandbox: true,
+            },
+          ],
+        },
+      },
+    });
+    await send(t, purchase, { onConsumablePurchased });
+    expect(await scheduledJobsMatching(t, "noopConsumable")).toHaveLength(1);
+  });
+
+  test("ignores subscription refunds and a purchase already refunded on arrival", async () => {
+    const t = initConvexTest();
+    const handle = await handleFor(t, internal.lib.noopConsumable);
+    const hooks = {
+      onConsumablePurchased: handle,
+      onConsumableRefunded: handle,
+    };
+    await send(t, { ...purchase, type: "INITIAL_PURCHASE", id: "sub" }, hooks);
+    await send(t, refund, hooks);
+    await send(
+      t,
+      {
+        ...refund,
+        id: "early",
+        original_transaction_id: "early",
+        transaction_id: "early",
+        product_id: "coins",
+      },
+      hooks,
+    );
+    await send(
+      t,
+      {
+        ...purchase,
+        original_transaction_id: "early",
+        transaction_id: "early",
+        product_id: "coins",
+        entitlement_ids: ["tokens"],
+      },
+      hooks,
+    );
+    expect(await scheduledJobsMatching(t, "noopConsumable")).toHaveLength(0);
+    expect(
+      await t.query(api.entitlements.check, {
+        appUserId: "buyer",
+        entitlementId: "tokens",
+      }),
+    ).toBe(false);
+  });
+
+  test("schedules nothing without hooks", async () => {
+    const t = initConvexTest();
+    await send(t, purchase);
+    await send(t, refund);
+    expect(await scheduledJobsMatching(t, "")).toHaveLength(0);
+  });
+});

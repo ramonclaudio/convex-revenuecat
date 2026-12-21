@@ -1,4 +1,4 @@
-import type { Infer } from "convex/values";
+import { v, type Infer, type ObjectType } from "convex/values";
 import {
   storeValidator,
   environmentValidator,
@@ -12,6 +12,25 @@ export type Environment = Infer<typeof environmentValidator>;
 export type PeriodType = Infer<typeof periodTypeValidator>;
 export type OwnershipType = Infer<typeof ownershipTypeValidator>;
 export type SubscriberAttributes = Infer<typeof subscriberAttributesValidator>;
+
+export const consumableHookArgs = {
+  appUserId: v.string(),
+  productId: v.string(),
+  transactionId: v.string(),
+  originalTransactionId: v.string(),
+  store: storeValidator,
+  isSandbox: v.boolean(),
+  purchasedAtMs: v.number(),
+  priceUsd: v.optional(v.number()),
+  priceInPurchasedCurrency: v.optional(v.number()),
+  currency: v.optional(v.string()),
+  eventId: v.string(),
+  sourceEventType: v.string(),
+  eventTimestampMs: v.number(),
+  appId: v.optional(v.string()),
+};
+
+export type ConsumableHookArgs = ObjectType<typeof consumableHookArgs>;
 
 export type Entitlement = {
   _id: string;
@@ -64,6 +83,7 @@ export type Subscription = {
   renewalNumber?: number;
   newProductId?: string;
   refundedAtMs?: number;
+  consumablePurchaseSeen?: boolean;
   originalPurchasedAtMs?: number;
   unsubscribeDetectedAt?: number;
   updatedAt: number;

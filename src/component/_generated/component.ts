@@ -262,6 +262,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           billingIssueDetectedAt?: number;
           cancelReason?: string;
           commissionPercentage?: number;
+          consumablePurchaseSeen?: boolean;
           countryCode?: string;
           currency?: string;
           entitlementIds?: Array<string>;
@@ -319,6 +320,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           billingIssueDetectedAt?: number;
           cancelReason?: string;
           commissionPercentage?: number;
+          consumablePurchaseSeen?: boolean;
           countryCode?: string;
           currency?: string;
           entitlementIds?: Array<string>;
@@ -376,6 +378,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           billingIssueDetectedAt?: number;
           cancelReason?: string;
           commissionPercentage?: number;
+          consumablePurchaseSeen?: boolean;
           countryCode?: string;
           currency?: string;
           entitlementIds?: Array<string>;
@@ -433,6 +436,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           billingIssueDetectedAt?: number;
           cancelReason?: string;
           commissionPercentage?: number;
+          consumablePurchaseSeen?: boolean;
           countryCode?: string;
           currency?: string;
           entitlementIds?: Array<string>;
@@ -660,6 +664,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             type: string;
           };
           hooks?: {
+            onConsumablePurchased?: string;
+            onConsumableRefunded?: string;
             onEntitlementActivated?: string;
             onEntitlementDeactivated?: string;
           };

@@ -4,6 +4,7 @@ import { internal } from "./_generated/api.js";
 import { environmentValidator, storeValidator } from "./schema.js";
 import {
   affectedUserIds,
+  fireConsumableHook,
   fireTransitionHooks,
   resolveHooks,
   snapshotEntitlements,
@@ -11,6 +12,8 @@ import {
 
 const hooksValidator = v.optional(
   v.object({
+    onConsumablePurchased: v.optional(v.string()),
+    onConsumableRefunded: v.optional(v.string()),
     onEntitlementActivated: v.optional(v.string()),
     onEntitlementDeactivated: v.optional(v.string()),
   }),
@@ -159,7 +162,14 @@ export const process = mutation({
         : undefined;
 
       try {
-        await ctx.runMutation(handler, { event: payload });
+        const transition = await ctx.runMutation(handler, { event: payload });
+        if (transition) {
+          const handle =
+            eventType === "NON_RENEWING_PURCHASE"
+              ? args.hooks?.onConsumablePurchased
+              : args.hooks?.onConsumableRefunded;
+          if (handle) await fireConsumableHook(ctx, handle, transition);
+        }
         status = "processed";
       } catch (e) {
         if (e instanceof ConvexError) {
