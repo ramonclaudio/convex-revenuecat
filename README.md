@@ -140,6 +140,11 @@ Webhooks can lag or drop. `syncSubscriber` reconciles a user against
 RevenueCat's REST API, idempotently. See
 [Sync from the REST API](docs/webhooks.md#sync-from-the-rest-api).
 
+For repeat purchases of the same product, register
+[`onConsumablePurchased` and `onConsumableRefunded`](docs/hooks.md#consumable-purchases-and-refunds).
+Each original transaction ID gets its own row in `getConsumables`. The optional
+`consumablePurchaseSeen` flag records receipt of a purchase webhook.
+
 ## API
 
 About 30 query methods plus `syncSubscriber`, `deleteCustomer`, `api()`, and
@@ -153,7 +158,7 @@ signatures in [`docs/reference.md`](docs/reference.md).
 - [`docs/webhooks.md`](docs/webhooks.md), every event's behavior, access-check
   semantics, derived `willRenew`, cross-platform coverage, and REST sync.
 - [`docs/hooks.md`](docs/hooks.md), lifecycle hooks that fire on entitlement
-  transitions and customer deletes.
+  transitions, consumable purchases and refunds, and customer deletes.
 - [`docs/security.md`](docs/security.md), webhook auth, PII redaction, and GDPR
   deletion.
 - [`docs/reference.md`](docs/reference.md), the full API table, helpers, rate

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Optional `onConsumablePurchased` and `onConsumableRefunded` webhook hooks.
+  Both accept the exported `consumableHookArgs` validators. The optional
+  `consumablePurchaseSeen` field distinguishes purchase webhooks from REST
+  imports.
+
+### Fixed
+
+- Repeated purchases of the same one-time product keep separate transaction
+  rows. A refund for one purchase leaves the other purchases intact.
+
 ## [0.3.2] - 2026-05-27
 
 A correctness and hardening release from a full line-by-line audit. Three real

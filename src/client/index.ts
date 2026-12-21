@@ -12,6 +12,7 @@ import type {
 import { v } from "convex/values";
 import type { ComponentApi } from "../component/_generated/component.js";
 import type {
+  ConsumableHookArgs,
   Customer,
   Entitlement,
   Environment,
@@ -44,6 +45,11 @@ export type {
   Invoice,
   VirtualCurrencyBalance,
   VirtualCurrencyTransaction,
+} from "../component/types.js";
+
+export {
+  consumableHookArgs,
+  type ConsumableHookArgs,
 } from "../component/types.js";
 
 export type RevenueCatSubscriber = {
@@ -237,7 +243,16 @@ export type CustomerDeletedHook = FunctionReference<
   unknown
 >;
 
+export type ConsumableHook = FunctionReference<
+  "mutation" | "action",
+  "public" | "internal",
+  ConsumableHookArgs,
+  unknown
+>;
+
 export type LifecycleHooks = {
+  onConsumablePurchased?: ConsumableHook;
+  onConsumableRefunded?: ConsumableHook;
   onEntitlementActivated?: EntitlementActivatedHook;
   onEntitlementDeactivated?: EntitlementDeactivatedHook;
   onCustomerDeleted?: CustomerDeletedHook;
@@ -361,6 +376,22 @@ async function buildHooksArg(hooks: LifecycleHooks | undefined): Promise<
     return undefined;
   }
   return result;
+}
+
+async function buildWebhookHooksArg(hooks: LifecycleHooks | undefined) {
+  const entitlementHooks = await buildHooksArg(hooks);
+  if (!hooks?.onConsumablePurchased && !hooks?.onConsumableRefunded) {
+    return entitlementHooks;
+  }
+  return {
+    ...entitlementHooks,
+    onConsumablePurchased: hooks.onConsumablePurchased
+      ? await createFunctionHandle(hooks.onConsumablePurchased)
+      : undefined,
+    onConsumableRefunded: hooks.onConsumableRefunded
+      ? await createFunctionHandle(hooks.onConsumableRefunded)
+      : undefined,
+  };
 }
 
 function transformPayload(obj: unknown): unknown {
@@ -1043,7 +1074,7 @@ export class RevenueCat {
         sanitizedEvent.store = normalizedStore;
       }
 
-      const hooksArg = await buildHooksArg(configuredHooks);
+      const hooksArg = await buildWebhookHooksArg(configuredHooks);
 
       try {
         const result = await ctx.runMutation(component.webhooks.process, {

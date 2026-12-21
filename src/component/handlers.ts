@@ -9,6 +9,7 @@ import {
   storeValidator,
   subscriberAttributesValidator,
 } from "./schema.js";
+import { consumableHookArgs, type ConsumableHookArgs } from "./types.js";
 
 type MutationCtx = GenericMutationCtx<DataModel>;
 
@@ -285,11 +286,13 @@ type SubscriptionOverrides = Partial<{
   kind: "subscription" | "consumable";
 }>;
 
+const consumableTransition = v.union(v.null(), v.object(consumableHookArgs));
+
 async function upsertSubscription(
   ctx: MutationCtx,
   event: EventPayload,
   overrides?: SubscriptionOverrides,
-): Promise<boolean> {
+) {
   const {
     app_user_id: appUserId,
     original_transaction_id: originalTransactionId,
@@ -318,7 +321,7 @@ async function upsertSubscription(
     console.warn(
       `[revenuecat] upsertSubscription skipped for event ${event.id} (${event.type}): missing ${missing.join(", ")}`,
     );
-    return false;
+    return null;
   }
 
   const now = Date.now();
@@ -329,13 +332,16 @@ async function upsertSubscription(
     )
     .first();
 
-  if (!existing) {
-    existing = await ctx.db
+  // Only subscriptions can reuse a product row across transactions.
+  const isPurchase = overrides?.kind === "consumable";
+  if (!existing && !isPurchase) {
+    const candidate = await ctx.db
       .query("subscriptions")
       .withIndex("by_app_user_product", (q) =>
         q.eq("appUserId", appUserId).eq("productId", productId),
       )
       .first();
+    if (candidate?.kind !== "consumable") existing = candidate;
   }
 
   const effectiveBillingIssue =
@@ -357,6 +363,7 @@ async function upsertSubscription(
     appUserId,
     productId,
     kind,
+    ...(isPurchase && { consumablePurchaseSeen: true }),
     entitlementIds,
     store,
     environment,
@@ -410,7 +417,39 @@ async function upsertSubscription(
   } else {
     await ctx.db.insert("subscriptions", subscriptionData);
   }
-  return true;
+  return { previous: existing, current: subscriptionData };
+}
+
+function consumableHookPayload(
+  event: EventPayload,
+  change: Awaited<ReturnType<typeof upsertSubscription>>,
+): ConsumableHookArgs | null {
+  if (!change || change.current.kind !== "consumable") return null;
+  const { previous, current } = change;
+  if (previous?.refundedAtMs !== undefined) return null;
+  // REST can create a purchase row before its first webhook arrives.
+  if (event.type === "NON_RENEWING_PURCHASE") {
+    if (previous?.consumablePurchaseSeen) return null;
+  } else if (current.refundedAtMs === undefined) {
+    return null;
+  }
+
+  return {
+    appUserId: current.appUserId,
+    productId: current.productId,
+    transactionId: current.transactionId,
+    originalTransactionId: current.originalTransactionId,
+    store: current.store,
+    isSandbox: current.environment === "SANDBOX",
+    purchasedAtMs: current.purchasedAtMs,
+    priceUsd: event.price,
+    priceInPurchasedCurrency: event.price_in_purchased_currency,
+    currency: event.currency,
+    eventId: event.id,
+    sourceEventType: event.type,
+    eventTimestampMs: event.event_timestamp_ms,
+    appId: event.app_id,
+  };
 }
 
 async function grantEntitlements(
@@ -758,7 +797,7 @@ export const processRenewal = internalMutation({
 
 export const processCancellation = internalMutation({
   args: { event: v.any() },
-  returns: v.null(),
+  returns: consumableTransition,
   handler: async (ctx, args) => {
     const event = args.event as EventPayload;
     await recordEvent(ctx, event);
@@ -781,7 +820,7 @@ export const processCancellation = internalMutation({
     if (event.cancel_reason === "BILLING_ERROR") {
       overrides.billingIssueDetectedAt = event.event_timestamp_ms;
     }
-    await upsertSubscription(ctx, event, overrides);
+    const change = await upsertSubscription(ctx, event, overrides);
 
     const entitlementIds = getEntitlementIds(event);
     if (isRefund && event.app_user_id && entitlementIds?.length) {
@@ -792,7 +831,7 @@ export const processCancellation = internalMutation({
         event.original_transaction_id,
       );
     }
-    return null;
+    return consumableHookPayload(event, change);
   },
 });
 
@@ -919,13 +958,14 @@ export const processProductChange = internalMutation({
 
 export const processNonRenewingPurchase = internalMutation({
   args: { event: v.any() },
-  returns: v.null(),
+  returns: consumableTransition,
   handler: async (ctx, args) => {
     const event = args.event as EventPayload;
     await recordEvent(ctx, event);
-    await upsertSubscription(ctx, event, { kind: "consumable" });
+    const change = await upsertSubscription(ctx, event, { kind: "consumable" });
+    if (change?.previous?.refundedAtMs !== undefined) return null;
     await grantEntitlements(ctx, event);
-    return null;
+    return consumableHookPayload(event, change);
   },
 });
 
@@ -1154,11 +1194,11 @@ export const processTemporaryEntitlementGrant = internalMutation({
 
 export const processRefund = internalMutation({
   args: { event: v.any() },
-  returns: v.null(),
+  returns: consumableTransition,
   handler: async (ctx, args) => {
     const event = args.event as EventPayload;
     await recordEvent(ctx, event);
-    await upsertSubscription(ctx, event, {
+    const change = await upsertSubscription(ctx, event, {
       refundedAtMs: event.event_timestamp_ms,
     });
     const entitlementIds = getEntitlementIds(event);
@@ -1170,7 +1210,7 @@ export const processRefund = internalMutation({
         event.original_transaction_id,
       );
     }
-    return null;
+    return consumableHookPayload(event, change);
   },
 });
 

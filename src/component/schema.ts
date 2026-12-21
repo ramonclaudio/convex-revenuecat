@@ -100,6 +100,7 @@ export default defineSchema({
     renewalNumber: v.optional(v.number()),
     newProductId: v.optional(v.string()),
     refundedAtMs: v.optional(v.number()),
+    consumablePurchaseSeen: v.optional(v.boolean()),
     originalPurchasedAtMs: v.optional(v.number()),
     unsubscribeDetectedAt: v.optional(v.number()),
     updatedAt: v.number(),

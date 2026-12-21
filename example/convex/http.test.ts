@@ -3,7 +3,7 @@
 const TEST_SECRET = "kZ9tQ1xH8mF3vR7yL2nP5sJ6cW0bD4gE8aT1iU4oY3w=";
 process.env.REVENUECAT_WEBHOOK_AUTH = TEST_SECRET;
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { initConvexTest } from "./setup.test.js";
 import { components } from "./_generated/api";
 
@@ -221,4 +221,43 @@ describe("httpHandler: PII redaction", () => {
     expect(attrs).not.toContain("leak@example.com");
     expect(attrs).toContain("gold");
   });
+});
+
+test("consumable hooks deliver a purchase and its refund to the host app", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = initConvexTest();
+    const headers = { Authorization: TEST_SECRET };
+    const body = eventBody({
+      type: "NON_RENEWING_PURCHASE",
+      id: "buy_tokens",
+      product_id: "2100_tokens",
+      transaction_id: "pack_1",
+      original_transaction_id: "pack_1",
+      entitlement_ids: [],
+      expiration_at_ms: null,
+      environment: "PRODUCTION",
+    });
+    const readPack = () => t.run((ctx) => ctx.db.query("tokenPacks").unique());
+    const res = await postJson(t, body, headers);
+    expect(res.status).toBe(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await readPack()).toMatchObject({
+      appUserId: "user_http",
+      originalTransactionId: "pack_1",
+      refunded: false,
+    });
+    const refund = eventBody({
+      ...body.event,
+      id: "refund_tokens",
+      type: "CANCELLATION",
+      price: -25.487,
+    });
+    const response = await postJson(t, refund, headers);
+    expect(response.status).toBe(200);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await readPack()).toMatchObject({ refunded: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });
