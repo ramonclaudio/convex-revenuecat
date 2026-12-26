@@ -112,7 +112,6 @@ export function deriveWillRenew(sub: {
   return true;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const eventPayloadValidator = v.object({
   type: v.string(),
   id: v.string(),

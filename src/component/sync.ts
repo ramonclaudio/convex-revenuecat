@@ -105,7 +105,7 @@ export const ingest = mutation({
     const mergedAttrs: Record<
       string,
       { value: string; updated_at_ms: number }
-    > = { ...(existingCustomer?.attributes ?? {}) };
+    > = { ...existingCustomer?.attributes };
     if (rawAttrs) {
       for (const [key, attr] of Object.entries(rawAttrs)) {
         const a = attr as { value: string; updated_at_ms: number };
