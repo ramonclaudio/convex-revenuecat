@@ -2,16 +2,53 @@
 
 ## [Unreleased]
 
+A rewrite. The component now asks RevenueCat who has access instead of working
+it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
+
 ### Changed
 
-- **Breaking:** the `convex` peer dependency is now `^1.52.0` (was `^1.35.1`).
-- **Breaking:** Node.js 22 or later is required (was 20), matching `convex`.
-- Updated `convex-helpers` to 0.1.140, TypeScript to 7.1.2 and every other dev
-  dependency to its latest version.
-- Replaced ESLint and Prettier with `oxlint` and `oxfmt`.
-- Regenerated the component and example code with `convex` 1.52.0.
-- CI runs on Node 22 and 26 (was 20 and 24), with `actions/checkout` 7.0.1 and
-  `actions/setup-node` 7.2.0.
+- **Breaking:** a RevenueCat v2 API key and project ID are required, and all
+  settings moved to `convex.config.ts`. The component serves its own webhook
+  route, so `registerRoutes` is gone.
+- **Breaking:** `RevenueCat` has four methods: `hasEntitlement`, `getCustomer`,
+  `refresh` and `deleteCustomer`. The upgrade guide maps every old method.
+- **Breaking:** `ON_ACCESS_CHANGE` replaces `onEntitlementActivated` and
+  `onEntitlementDeactivated`.
+- **Breaking:** the `convex` peer dependency is now `^1.52.0` (was `^1.35.1`)
+  and Node.js 22 or later is required (was 20).
+- Replaced ESLint and Prettier with `oxlint` and `oxfmt`, and updated every dev
+  dependency, including TypeScript 7.
+- CI runs on Node 22 and 26 (was 20 and 24), and runs the built package on a
+  real Convex backend.
+- Releases use npm trusted publishing and wait for approval on npm.
+
+### Added
+
+- `refresh` reads a customer on demand, for example after a login, a purchase or
+  a restore.
+- `sync:refreshAll` reads every customer again, for example after you attach an
+  entitlement to a product people already own.
+- `setCustomer` in `convex-revenuecat/test` gives a customer access in your own
+  tests.
+- `vCustomer`, a validator for queries that return a customer.
+- `ON_EVENT` runs once for every RevenueCat event (#31).
+- RevenueCat's HMAC webhook signatures are checked when `SIGNING_SECRET` is set.
+
+### Fixed
+
+- Access that runs out now ends in open live queries about a second later,
+  without a webhook.
+- Late and out-of-order events no longer change access.
+- A product change no longer leaves a duplicate subscription (#29).
+- A webhook that arrives after `deleteCustomer` no longer stores the customer
+  again.
+
+### Removed
+
+- **Breaking:** `api()`, `syncSubscriber`, `willRenew`,
+  `decodeSubscriberAttributes`, `redactPayload` and the invoice, transfer,
+  experiment, consumable and virtual currency queries.
+- The `convex-helpers` dependency. The package has no runtime dependencies.
 
 ## [0.3.2] - 2026-05-27
 

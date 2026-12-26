@@ -7,8 +7,8 @@ version, upgrade first and reproduce against the latest before reporting.
 
 | Version | Supported |
 | :------ | :-------- |
-| 0.3.x   | Yes       |
-| < 0.3.0 | No        |
+| 0.4.x   | Yes       |
+| < 0.4.0 | No        |
 
 Once 1.0 lands, this table will cover the current major plus the previous major
 for a deprecation window. Pre-1.0, treat the latest `0.x` as the only supported
@@ -67,7 +67,7 @@ The following are in scope:
   client SDK (`src/client/index.ts`), and the HTTP handler.
 - Auth bypass on the webhook endpoint.
 - State tampering via crafted webhook payloads.
-- PII leakage through the `webhookEvents` audit log or customer attributes.
+- Leaks of the API key, webhook secrets or customer data.
 - Dependency vulnerabilities that are reachable from consumer code (reflected
   through the package surface).
 
@@ -80,8 +80,7 @@ The following are out of scope:
 - Issues in the example app (`example/`) that don't affect the published
   package.
 - Denial-of-service scenarios that require controlling a valid
-  `REVENUECAT_WEBHOOK_AUTH` secret and sending traffic faster than the
-  documented 100 req/min rate limit. If you find a DoS vector that doesn't
+  `REVENUECAT_WEBHOOK_AUTH` secret. If you find a DoS vector that doesn't
   require the shared secret, that's in scope.
 - Findings from automated scanners that don't demonstrate a real exploitation
   path.

@@ -1,0 +1,51 @@
+# Upgrading from 0.3
+
+0.4 asks RevenueCat who has access instead of working it out from webhooks. That
+fixes several cases where people had the wrong access, and it needs a RevenueCat
+API key.
+
+## Steps
+
+1. Update to `convex` 1.52 or later, Node 22 or later and `convex-revenuecat`
+   0.4.
+2. Follow steps 2 and 3 of the [setup](../README.md#setup). Keep your current
+   `REVENUECAT_WEBHOOK_AUTH`.
+3. Remove `registerRoutes` from `convex/http.ts`. The webhook URL stays the
+   same, unless you passed your own `path`. In that case, change the URL in
+   RevenueCat.
+4. Replace the methods below and deploy.
+
+Nobody loses access while this happens. Each customer keeps their old access
+until they have been read from RevenueCat, which starts by itself after the
+deploy and handles about 7,000 customers an hour.
+
+Once you no longer need the old history (invoices, transfers, currency, webhook
+payloads and so on), delete it. This can't be undone:
+
+```bash
+npx convex run --component revenuecat legacy:purge
+```
+
+`deleteCustomer` also removes a customer's old rows.
+
+## What replaces what
+
+`customer` is the result of `getCustomer`.
+
+| 0.3                                                                          | 0.4                                                                    |
+| :--------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| `hasEntitlement`                                                             | The same                                                               |
+| `api()`                                                                      | Your own query, as in the README                                       |
+| `getActiveEntitlements`, `getEntitlement`                                    | `customer.entitlements`                                                |
+| `isSubscriber`, `hasAnyEntitlement`                                          | `customer.entitlements.length > 0`, which includes lifetime purchases  |
+| `getActiveSubscriptions`                                                     | `customer.subscriptions.filter((s) => s.givesAccess)`                  |
+| `getAllSubscriptions`, `getLatestSubscription`                               | `customer.subscriptions`                                               |
+| `isInTrial`                                                                  | `customer.subscriptions.some((s) => s.status === "trialing")`          |
+| `isInGracePeriod`, `getSubscriptionsInGracePeriod`                           | `customer.subscriptions.filter((s) => s.status === "in_grace_period")` |
+| `getExpiresAtMs`, `getRenewsAtMs`                                            | `entitlement.expiresAt`, `subscription.periodEndsAt`                   |
+| `willRenew(sub)`                                                             | `sub.willRenew`                                                        |
+| `syncSubscriber`                                                             | `refresh`                                                              |
+| `onEntitlementActivated`, `onEntitlementDeactivated`                         | `ON_ACCESS_CHANGE`                                                     |
+| `onCustomerDeleted`                                                          | Your own code after `deleteCustomer`                                   |
+| Consumables, invoices, transfers, experiments and virtual currency           | `ON_EVENT`, saving what you need in your own tables                    |
+| Customer attributes, `redactPayload`, `getAllEntitlements`, `wasInTrialEver` | Removed                                                                |
