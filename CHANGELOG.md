@@ -31,7 +31,8 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - `setCustomer` in `convex-revenuecat/test` gives a customer access in your own
   tests.
 - `vCustomer`, a validator for queries that return a customer.
-- `ON_EVENT` runs once for every RevenueCat event (#31).
+- `ON_EVENT` runs once for every RevenueCat event (#31). If it throws,
+  RevenueCat sends the event again.
 - RevenueCat's HMAC webhook signatures are checked when `SIGNING_SECRET` is set.
 
 ### Fixed

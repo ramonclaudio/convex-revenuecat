@@ -1,6 +1,10 @@
 import { convexTest } from "convex-test";
+import { anyApi, createFunctionHandle } from "convex/server";
+import { v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api.js";
+import { internalMutation } from "./_generated/server.js";
+import { eventArgs } from "./hooks.js";
 import schema from "./schema.js";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -239,6 +243,39 @@ describe("webhook", () => {
     expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(
       3,
     );
+  });
+
+  test("an event the app's hook failed on is sent to it again", async () => {
+    const hook = vi.fn();
+    const onEvent = internalMutation({
+      args: eventArgs,
+      returns: v.null(),
+      handler: async (_, { event }) => {
+        hook(event.id);
+        return null;
+      },
+    });
+    const t = convexTest(schema, {
+      ...modules,
+      "./app.ts": async () => ({ onEvent }),
+    });
+    const handle = await t.run(() =>
+      createFunctionHandle(anyApi.app!.onEvent!),
+    );
+    vi.stubEnv("ON_EVENT", handle);
+    customers.set("ann", premium());
+    const purchase = event("NON_RENEWING_PURCHASE");
+
+    hook.mockImplementationOnce(() => {
+      throw new Error("bug in the app");
+    });
+    expect(await post(t, purchase)).toBe(500);
+    await pass(t, 250);
+    expect(await has(t)).toBe(true);
+
+    expect(await post(t, purchase)).toBe(200);
+    expect(await post(t, purchase)).toBe(200);
+    expect(hook).toHaveBeenCalledTimes(2);
   });
 
   test("reads every customer an event names, except old anonymous IDs", async () => {

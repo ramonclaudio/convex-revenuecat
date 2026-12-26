@@ -160,6 +160,7 @@ export const onAccessChange = internalMutation({
 });
 
 // Every RevenueCat event, once. Use it to credit consumables or for analytics.
+// If it throws, RevenueCat sends the event again, up to five times.
 export const onEvent = internalMutation({
   args: eventArgs,
   returns: v.null(),
@@ -173,6 +174,9 @@ To sell coins or credits, log the user in before the purchase so the event
 carries their ID, and take coins back on `CANCELLATION`, which RevenueCat sends
 when a one-time purchase is refunded.
 [The example](example/convex/revenuecat.ts) does both, with a test.
+
+RevenueCat waits for `ON_EVENT` to finish, so schedule slow work instead of
+doing it there.
 
 In a new project, run `npx convex dev` once before adding hooks, so that
 `_generated` exists.

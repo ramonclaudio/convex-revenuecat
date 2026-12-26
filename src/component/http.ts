@@ -101,18 +101,23 @@ export function customersToRead(event: Event): Set<string> {
 
 export const receive = internalMutation({
   args: { event: v.any() },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, { event }) => {
     const seen = await ctx.db
       .query("events")
       .withIndex("by_event_id", (q) => q.eq("eventId", event.id))
       .unique();
-    if (seen) return null;
-    await ctx.db.insert("events", { eventId: event.id, type: event.type });
+    if (seen) return true;
     for (const appUserId of customersToRead(event))
       await requestRead(ctx, appUserId);
-    if (env.ON_EVENT) await ctx.scheduler.runAfter(0, env.ON_EVENT, { event });
-    return null;
+    try {
+      if (env.ON_EVENT) await ctx.runMutation(env.ON_EVENT, { event });
+    } catch (error) {
+      console.error(`[revenuecat] ON_EVENT failed: ${String(error)}`);
+      return false;
+    }
+    await ctx.db.insert("events", { eventId: event.id, type: event.type });
+    return true;
   },
 });
 
@@ -148,8 +153,10 @@ http.route({
     if (typeof event?.id !== "string" || typeof event.type !== "string")
       return new Response(null, { status: 400 });
     const { subscriber_attributes: _, ...rest } = event;
-    await ctx.runMutation(internal.http.receive, { event: rest });
-    return new Response(null, { status: 200 });
+    const handled = await ctx.runMutation(internal.http.receive, {
+      event: rest,
+    });
+    return new Response(null, { status: handled ? 200 : 500 });
   }),
 });
 
