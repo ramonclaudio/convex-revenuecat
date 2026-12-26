@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking:** the `convex` peer dependency is now `^1.52.0` (was `^1.35.1`).
+- **Breaking:** Node.js 22 or later is required (was 20), matching `convex`.
+- Updated `convex-helpers` to 0.1.140, TypeScript to 7.1.2 and every other dev
+  dependency to its latest version.
+- Replaced ESLint and Prettier with `oxlint` and `oxfmt`.
+- Regenerated the component and example code with `convex` 1.52.0.
+- CI runs on Node 22 and 26 (was 20 and 24), with `actions/checkout` 7.0.1 and
+  `actions/setup-node` 7.2.0.
+
 ## [0.3.2] - 2026-05-27
 
 A correctness and hardening release from a full line-by-line audit. Three real
