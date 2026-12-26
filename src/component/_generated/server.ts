@@ -39,6 +39,29 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly API_KEY: string;
+  readonly ON_ACCESS_CHANGE:
+    | import("convex/server").FunctionHandle_future<
+        "mutation",
+        {
+          active: boolean;
+          appUserId: string;
+          entitlementId: string;
+          expiresAt: number | null;
+        },
+        null
+      >
+    | undefined;
+  readonly ON_EVENT:
+    | import("convex/server").FunctionHandle_future<
+        "mutation",
+        { event: any },
+        null
+      >
+    | undefined;
+  readonly PROJECT_ID: string;
+  readonly SIGNING_SECRET: string | undefined;
+  readonly WEBHOOK_AUTH: string;
 };
 
 /**

@@ -1,6 +1,6 @@
 {
   "name": "convex-revenuecat",
-  "description": "Convex component that mirrors RevenueCat subscription state. Webhook + REST sync with lifecycle hooks for entitlement transitions.",
+  "description": "RevenueCat for Convex. Know who has access, live in your database, with no runtime dependencies.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ramonclaudio/convex-revenuecat.git"
@@ -115,9 +115,6 @@
   },
   "types": "./dist/client/index.d.ts",
   "module": "./dist/client/index.js",
-  "dependencies": {
-    "convex-helpers": "^0.1.140"
-  },
   "overrides": {
     "ws": "8.23.4"
   }

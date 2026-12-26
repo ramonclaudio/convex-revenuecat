@@ -2,18 +2,15 @@ import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api.js";
 
 const crons = cronJobs();
-
+crons.interval("find lost reads", { minutes: 10 }, internal.sync.sweep, {});
 crons.interval(
-  "cleanup rate limits",
-  { hours: 1 },
-  internal.cleanup.rateLimits,
-  {},
-);
-crons.interval(
-  "cleanup webhook events",
+  "forget old events",
   { hours: 24 },
-  internal.cleanup.webhookEvents,
+  internal.sync.forgetEvents,
   {},
 );
-
+crons.interval("upgrade from 0.3", { hours: 24 }, internal.legacy.upgrade, {
+  cursor: null,
+  queued: 0,
+});
 export default crons;
