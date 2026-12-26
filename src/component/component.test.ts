@@ -385,6 +385,22 @@ describe("access", () => {
     expect(await has(t)).toBe(false);
   });
 
+  test("a paused Google Play subscription gives no access", async () => {
+    const t = setup();
+    const paused = subscription({
+      store: "play_store",
+      status: "paused",
+      gives_access: false,
+    });
+    customers.set("ann", { active: [], subscriptions: [paused] });
+    await post(t, event("EXPIRATION"));
+    await pass(t, 250);
+    expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toEqual({
+      entitlements: [],
+      subscriptions: [expect.objectContaining({ status: "paused" })],
+    });
+  });
+
   test("ignores an answer older than the stored one", async () => {
     const t = setup();
     await subscribed(t);

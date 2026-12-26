@@ -172,6 +172,7 @@ export async function readCustomer(
     if (
       s.store !== "play_store" ||
       s.auto_renewal_status !== "will_renew" ||
+      (s.current_period_ends_at ?? 0) > now ||
       gapEndsAt < now
     )
       continue;
