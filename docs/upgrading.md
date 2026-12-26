@@ -17,7 +17,8 @@ API key.
 
 Nobody loses access while this happens. Each customer keeps their old access
 until they have been read from RevenueCat, which starts by itself after the
-deploy and handles about 7,000 customers an hour.
+deploy and handles about 7,000 customers an hour. Past subscribers are read too,
+so anyone 0.3 locked out by mistake gets their access back.
 
 Once you no longer need the old history (invoices, transfers, currency, webhook
 payloads and so on), delete it. This can't be undone:

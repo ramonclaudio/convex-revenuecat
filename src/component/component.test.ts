@@ -542,6 +542,17 @@ describe("upgrade from 0.3", () => {
     expect(rows.map((r) => r.appUserId)).toEqual(["cat"]);
   });
 
+  test("gives access back to someone 0.3 locked out by mistake", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("entitlements", old("bob", { isActive: false })),
+    );
+    customers.set("bob", premium());
+    await start(t);
+    await pass(t, 0);
+    expect(await has(t, "bob")).toBe(true);
+  });
+
   test("deleteCustomer and purge remove the old personal data", async () => {
     const t = setup();
     await subscribed(t);

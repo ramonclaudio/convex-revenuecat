@@ -76,7 +76,7 @@ export const upgrade = internalMutation({
     let count = queued;
     for (const { _id, appUserId, isActive } of page) {
       if (!isActive) await ctx.db.delete("entitlements", _id);
-      if (!isActive || (await readOf(ctx, appUserId))) continue;
+      if (await readOf(ctx, appUserId)) continue;
       await scheduleRead(ctx, appUserId, Date.now() + count++ * SPACING);
     }
     if (!isDone)
