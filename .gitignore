@@ -5,6 +5,7 @@ node_modules
 dist
 dist-ssr
 example/dist/
+.live
 *.tsbuildinfo
 
 # Environment
