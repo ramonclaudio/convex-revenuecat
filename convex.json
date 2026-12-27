@@ -1,5 +1,8 @@
 {
   "functions": "example/convex",
+  "aiFiles": {
+    "enabled": false
+  },
   "codegen": {
     "legacyComponentApi": false
   },

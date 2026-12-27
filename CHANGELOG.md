@@ -21,6 +21,8 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - CI runs on Node 22 and 26 (was 20 and 24), and runs the built package on a
   real Convex backend.
 - The package no longer includes source maps.
+- Tests, lint rules and `npm run check:pr` replace most of `CONTRIBUTING.md`,
+  and the Convex AI files are gone.
 - Releases use npm trusted publishing and wait for approval on npm.
 
 ### Added
