@@ -56,7 +56,9 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - **Breaking:** `api()`, `syncSubscriber`, `willRenew`,
   `decodeSubscriberAttributes`, `redactPayload` and the invoice, transfer,
   experiment, consumable and virtual currency queries.
-- The `convex-helpers` dependency. The package has no runtime dependencies.
+- The `convex-helpers` dependency, whose older versions have a
+  [security advisory](https://github.com/advisories/GHSA-g5c8-w9fp-h5vm). The
+  package has no runtime dependencies.
 
 ## [0.3.2] - 2026-05-27
 
