@@ -43,7 +43,7 @@ export class RevenueCat {
     return ctx.runMutation(this.component.lib.refresh, args);
   }
 
-  /** Deletes what's stored here about the customer, except their ID. */
+  /** Deletes what's stored here about the customer, except their IDs. */
   deleteCustomer(ctx: MutationCtx, args: User): Promise<null> {
     return ctx.runMutation(this.component.lib.deleteCustomer, args);
   }

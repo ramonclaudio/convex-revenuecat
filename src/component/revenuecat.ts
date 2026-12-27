@@ -96,6 +96,22 @@ async function nameOf(
   }
 }
 
+const projectPath = (env: Credentials) =>
+  `/v2/projects/${encodeURIComponent(env.PROJECT_ID)}`;
+
+const customerPath = (env: Credentials, appUserId: string) =>
+  `${projectPath(env)}/customers/${encodeURIComponent(appUserId)}`;
+
+/** The customer's other IDs. */
+export async function readAliases(
+  env: Credentials,
+  appUserId: string,
+): Promise<string[]> {
+  const path = `${customerPath(env, appUserId)}/aliases?limit=100`;
+  const aliases = await all<{ id: string }>(env, path);
+  return aliases.map((a) => a.id).filter((id) => id !== appUserId);
+}
+
 export async function readCustomer(
   env: Credentials,
   appUserId: string,
@@ -106,14 +122,12 @@ export async function readCustomer(
   mergedInto: string[];
 }> {
   const now = Date.now();
-  const project = `/v2/projects/${encodeURIComponent(env.PROJECT_ID)}`;
-  const path = `${project}/customers/${encodeURIComponent(appUserId)}`;
+  const project = projectPath(env);
+  const path = customerPath(env, appUserId);
   const [customer, subscriptions, aliases] = await Promise.all([
     get<ApiCustomer>(env, path),
     all<ApiSubscription>(env, `${path}/subscriptions?limit=100`),
-    isAnonymous(appUserId)
-      ? all<{ id: string }>(env, `${path}/aliases?limit=100`)
-      : [],
+    isAnonymous(appUserId) ? readAliases(env, appUserId) : [],
   ]);
   if (!customer.active_entitlements)
     throw new RevenueCatError(502, 0, "RevenueCat sent no entitlements");
@@ -163,7 +177,7 @@ export async function readCustomer(
 
   return {
     names: learned,
-    mergedInto: aliases.map((a) => a.id).filter((id) => !isAnonymous(id)),
+    mergedInto: aliases.filter((id) => !isAnonymous(id)),
     snapshot: {
       entitlements: [...entitlements].map(([id, expiresAt]) => ({
         id,

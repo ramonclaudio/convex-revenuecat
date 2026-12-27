@@ -109,12 +109,12 @@ it from `ctx.auth`, never from the client, or anyone could read anyone's
 purchases. With Convex Auth v2, `subject` is a session ID, so use your user's ID
 instead.
 
-| Method                                              | What it does                                                                                    |
-| :-------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
-| `hasEntitlement(ctx, { appUserId, entitlementId })` | Whether the customer has this entitlement right now.                                            |
-| `getCustomer(ctx, { appUserId })`                   | Active entitlements and all subscriptions, or `null` if unknown.                                |
-| `refresh(ctx, { appUserId })`                       | Reads the customer from RevenueCat again, at most every 10 seconds.                             |
-| `deleteCustomer(ctx, { appUserId })`                | Deletes what's stored here about the customer, except their ID. Their data at RevenueCat stays. |
+| Method                                              | What it does                                                                                     |
+| :-------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `hasEntitlement(ctx, { appUserId, entitlementId })` | Whether the customer has this entitlement right now.                                             |
+| `getCustomer(ctx, { appUserId })`                   | Active entitlements and all subscriptions, or `null` if unknown.                                 |
+| `refresh(ctx, { appUserId })`                       | Reads the customer from RevenueCat again, at most every 10 seconds.                              |
+| `deleteCustomer(ctx, { appUserId })`                | Deletes what's stored here about the customer, except their IDs. Their data at RevenueCat stays. |
 
 Call `refresh` from your app after a purchase, a restore or `Purchases.logIn`,
 and when a RevenueCat paywall closes. Access then doesn't wait for the webhook,
@@ -125,8 +125,12 @@ await Purchases.purchasePackage(selectedPackage);
 await refreshPurchases(); // useMutation(api.purchases.refreshPurchases)
 ```
 
-A deleted customer stays deleted: only their ID is kept, so that a late webhook
-can't bring them back. Calling `refresh` for that ID starts again.
+A deleted customer stays deleted: only their IDs are kept, so that a late
+webhook can't bring them back. Calling `refresh` for their ID starts again.
+
+This covers the anonymous ID they had before logging in, too. `deleteCustomer`
+asks RevenueCat for it, so if you also delete the customer at RevenueCat, do
+that a minute later. Otherwise RevenueCat can't tell which ID was theirs.
 
 To return a customer from your own query, use `v.union(vCustomer, v.null())` as
 its `returns`. `vCustomer` comes from `convex-revenuecat`.

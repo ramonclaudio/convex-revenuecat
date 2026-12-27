@@ -30,6 +30,10 @@ const TYPES = [
 const modules = import.meta.glob("./**/*.*s");
 const realTick = setImmediate;
 
+const ANONYMOUS = "$RCAnonymousID:";
+/** The ID the user had before logging in. */
+const old = (user: string) => ANONYMOUS + user;
+
 type Pick = <T>(from: readonly T[]) => T;
 type Webhook = { about: string[]; event: { id: string; type: string } };
 
@@ -52,6 +56,7 @@ async function start(pick: Pick) {
   const subscribedSince = new Map<string, number>();
   const known = new Set<string>();
   const deleted = new Set<string>();
+  const deletedAt = new Map<string, number>();
   const newsAt = new Map<string, number>();
   const died = new Set<string>();
   const hadAccess = new Set<string>();
@@ -77,30 +82,37 @@ async function start(pick: Pick) {
   const paid = (user: string) => (paidUntil.get(user) ?? 0) > Date.now();
 
   vi.stubGlobal("fetch", async (url: URL) => {
-    const [, , , , kind, id = "", list] = url.pathname.split("/");
+    const path = url.pathname.split("/").map(decodeURIComponent);
+    const [, , , , kind, id = "", list] = path;
+    const user = id.replace(ANONYMOUS, "");
     const answer = (status: number, body = {}, headers = {}) =>
       new Response(JSON.stringify(body), { status, headers });
-    const expires_at = paidUntil.get(id);
-    const items = paid(id) ? [{ entitlement_id: "entl1", expires_at }] : [];
+    const expires_at = paidUntil.get(user);
+    const items = paid(user) ? [{ entitlement_id: "entl1", expires_at }] : [];
     const status = outage;
-    if (kind === "customers" && !list) {
+    const lookup = list === "aliases" && id === user;
+    if (kind === "customers" && (!list || lookup)) {
       reads++;
       const gap = Date.now() - (readAt.get(id) ?? 0);
-      if (gap < 245) tooSoon = `${id} ${gap}`;
+      if (gap < 245 && !lookup) tooSoon = `${id} ${gap}`;
       readAt.set(id, Date.now());
       if (nextReadDies) {
         nextReadDies = false;
-        died.add(id);
+        died.add(user);
         say(`the read of ${id} dies`);
         return await new Promise<Response>(() => {});
       }
-      if (died.delete(id) && newsAt.get(id) !== Infinity)
-        newsAt.set(id, Date.now());
+      if (died.delete(user)) {
+        deletedAt.set(user, Date.now());
+        if (newsAt.get(user) !== Infinity) newsAt.set(user, Date.now());
+      }
     }
     if (latency) await new Promise((done) => setTimeout(done, latency));
     if (status) return answer(status, {}, { "retry-after": "3" });
     if (kind === "entitlements") return answer(200, { lookup_key: "premium" });
     if (expires_at === undefined) return answer(404);
+    if (list === "aliases")
+      return answer(200, { items: [{ id: user }, { id: old(user) }] });
     return answer(
       200,
       list ? { items: [] } : { active_entitlements: { items } },
@@ -144,7 +156,7 @@ async function start(pick: Pick) {
   };
   async function pass(ms: number) {
     const until = Date.now() + ms;
-    const most = reads + users.length * (20 + ms / HOUR);
+    const most = reads + 2 * users.length * (20 + ms / HOUR);
     const sweep = setInterval(
       () => void t.mutation(internal.sync.sweep, {}),
       10 * MINUTE,
@@ -188,6 +200,12 @@ async function start(pick: Pick) {
     say(`${event.type} for ${about.join(" and ")} arrives: ${status}`);
     return status === 200;
   }
+  const named = (user: string) =>
+    pick([
+      { app_user_id: user },
+      { app_user_id: old(user) },
+      { app_user_id: old(user), aliases: [user] },
+    ]);
   function pay(user: string, until: number) {
     if (!paid(user)) subscribedSince.set(user, Date.now());
     paidUntil.set(user, Math.max(until, paidUntil.get(user) ?? 0));
@@ -205,14 +223,18 @@ async function start(pick: Pick) {
       ]);
       pay(user, Math.max(Date.now(), paidUntil.get(user) ?? 0) + length);
       say(`${user} buys ${length / SECOND}s`);
-      await send(pick(TYPES), [user], { app_user_id: user });
+      await send(pick(TYPES), [user], named(user));
     },
     async refund() {
       const user = pick(users);
       if (!paid(user)) return;
       paidUntil.set(user, Date.now());
       say(`${user} gets a refund`);
-      await send(pick(TYPES), [user], { app_user_id: user });
+      await send(pick(TYPES), [user], named(user));
+    },
+    async anonymous() {
+      const user = pick(users);
+      await send(pick(TYPES), [user], { app_user_id: old(user) });
     },
     async transfer() {
       const from = pick(users);
@@ -221,7 +243,7 @@ async function start(pick: Pick) {
       pay(to, paidUntil.get(from)!);
       paidUntil.set(from, Date.now());
       await send("TRANSFER", [from, to], {
-        transferred_from: [from],
+        transferred_from: [pick([from, old(from)])],
         transferred_to: [to],
       });
     },
@@ -242,7 +264,8 @@ async function start(pick: Pick) {
       const user = pick(users);
       say(`delete ${user}`);
       await t.mutation(api.lib.deleteCustomer, { appUserId: user });
-      deleted.add(user);
+      deleted.add(user).add(old(user));
+      deletedAt.set(user, Date.now());
       known.delete(user);
       changes.delete(user);
       readAt.delete(user);
@@ -284,8 +307,17 @@ async function start(pick: Pick) {
       const next = reads.filter((job) => job.state.kind === "pending");
       const running = reads.some((job) => job.state.kind === "inProgress");
       if (next.length > 1) broken(`${user} has ${next.length} reads waiting`);
-      if (deleted.has(user) && (row || next.length))
-        broken(`${user} is back after being deleted`);
+      if (deleted.has(user)) {
+        const goneBy = Math.max(
+          deletedAt.get(user)! + 90 * SECOND,
+          healthySince + 2 * HOUR,
+        );
+        const late = goneBy < now && !died.has(user);
+        if (row || (late && next.length))
+          broken(`${user} is back after being deleted`);
+        if (late && subscribers.some((s) => s.appUserId === old(user)))
+          broken(`${user}'s old anonymous ID is still there`);
+      }
       if (access && !next.length && !running)
         broken(`nothing will end ${user}'s access`);
       if (row?.entitlements.some((e) => e.expiresAt! + HOUR + MINUTE < now))
@@ -334,7 +366,7 @@ async function start(pick: Pick) {
     reads = 0;
     await pass(3 * HOUR);
     await check();
-    if (reads > 2 * users.length) broken(`${reads} reads in 3 quiet hours`);
+    if (reads > 6 * users.length) broken(`${reads} reads in 3 quiet hours`);
     if (
       [...events].sort().join() !==
       delivered

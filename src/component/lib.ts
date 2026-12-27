@@ -1,14 +1,9 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server.js";
-import { deleteLegacy, legacyEntitlements } from "./legacy.js";
+import { legacyEntitlements } from "./legacy.js";
 import { snapshot } from "./schema.js";
-import {
-  nextSlot,
-  readOf,
-  scheduleRead,
-  stopReading,
-  subscriberOf,
-} from "./tables.js";
+import { forget } from "./sync.js";
+import { nextSlot, readOf, scheduleRead, subscriberOf } from "./tables.js";
 
 const REFRESH_GAP = 10_000;
 
@@ -55,10 +50,7 @@ export const deleteCustomer = mutation({
   args: { appUserId: v.string() },
   returns: v.null(),
   handler: async (ctx, { appUserId }) => {
-    const subscriber = await subscriberOf(ctx, appUserId);
-    if (subscriber) await ctx.db.delete("subscribers", subscriber._id);
-    await stopReading(ctx, appUserId);
-    await deleteLegacy(ctx, appUserId);
+    await forget(ctx, appUserId, Date.now());
     return null;
   },
 });

@@ -433,6 +433,44 @@ describe("access", () => {
     expect(saves).toBe(1);
   });
 
+  test("an overdue read counts from when it starts", async () => {
+    const t = setup();
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await post(t, event("INITIAL_PURCHASE"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await t.mutation(internal.sync.save, {
+      appUserId: "ann",
+      startedAt: NOW,
+      snapshot: {
+        entitlements: [{ id: "premium", expiresAt: NOW + 5_000 }],
+        subscriptions: [],
+      },
+      names: {},
+      mergedInto: [],
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    await post(t, event("RENEWAL"));
+    const [next] = await waitingJobs(t);
+    expect(next!.scheduledTime).toBe(NOW + 20_250);
+  });
+
+  test("a read under way when the customer is deleted saves nothing", async () => {
+    const t = setup();
+    await subscribed(t);
+    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
+    await t.mutation(internal.sync.save, {
+      appUserId: "ann",
+      startedAt: Date.now(),
+      snapshot: {
+        entitlements: [{ id: "premium", expiresAt: null }],
+        subscriptions: [],
+      },
+      names: {},
+      mergedInto: [],
+    });
+    expect(await has(t)).toBe(false);
+  });
+
   test("ignores an answer older than the stored one", async () => {
     const t = setup();
     await subscribed(t);
@@ -604,7 +642,7 @@ describe("upgrade from 0.3", () => {
     await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
     expect(await left()).toEqual([0, 1, 1, 1, 1, 1]);
     expect(await has(t)).toBe(false);
-
+    await pass(t, 0);
     expect(await waitingJobs(t)).toEqual([]);
 
     await t.mutation(internal.legacy.purge, {});
@@ -679,6 +717,70 @@ describe("RevenueCat's own rules", () => {
     await pass(t, 300);
     expect(await has(t, "bob")).toBe(true);
     expect(await has(t)).toBe(false);
+  });
+
+  test("a deleted customer's old anonymous ID goes with them", async () => {
+    const t = setup();
+    const anonymous = "$RCAnonymousID:1";
+    const newer = "$RCAnonymousID:2";
+    customers.set(anonymous, premium()).set("ann", premium());
+    await post(t, event("INITIAL_PURCHASE", { app_user_id: anonymous }));
+    await pass(t, 0);
+    expect(await has(t, anonymous)).toBe(true);
+    aliases.set("ann", ["ann", anonymous]).set(anonymous, ["ann", anonymous]);
+
+    customers.set("ann", { status: 500, body: {} });
+    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
+    await pass(t, 0);
+    customers.set("ann", premium());
+    await pass(t, 10_000);
+    expect(await has(t, anonymous)).toBe(false);
+    await post(t, event("RENEWAL", { app_user_id: anonymous }));
+    await pass(t, 10_000);
+    expect(await has(t, anonymous)).toBe(false);
+
+    await t.mutation(api.lib.refresh, { appUserId: "ann" });
+    await pass(t, 10_000);
+    expect(await has(t)).toBe(true);
+
+    customers.set(newer, premium()).set("ann", none);
+    await post(t, event("INITIAL_PURCHASE", { app_user_id: newer }));
+    await pass(t, 0);
+    aliases.set(anonymous, ["ann", anonymous, newer]);
+    await post(t, event("TRANSFER", { transferred_from: [anonymous] }));
+    await pass(t, 10_000);
+    expect([await has(t), await has(t, newer)]).toEqual([false, true]);
+  });
+
+  test("a read of an old anonymous ID ends when its customer was deleted", async () => {
+    const t = setup();
+    const anonymous = "$RCAnonymousID:1";
+    customers.set(anonymous, premium());
+    aliases.set(anonymous, ["ann", anonymous]);
+    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
+    await pass(t, 0);
+    await post(
+      t,
+      event("EXPIRATION", { app_user_id: anonymous, aliases: ["ann"] }),
+    );
+    await pass(t, 250);
+    expect(await has(t, anonymous)).toBe(false);
+    expect(await waitingJobs(t)).toEqual([]);
+  });
+
+  test("someone who comes back while their other IDs are looked up is read", async () => {
+    const t = setup();
+    customers.set("ann", premium());
+    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
+    await t.mutation(api.lib.refresh, { appUserId: "ann" });
+    await t.run(async (ctx) => {
+      const read = await ctx.db.query("reads").first();
+      await ctx.scheduler.cancel(read!.jobId!);
+    });
+    await pass(t, 5 * 60_000);
+    await t.mutation(internal.sync.follow, { appUserId: "ann", other: "ann" });
+    await sweep(t);
+    expect(await has(t)).toBe(true);
   });
 
   test("refreshAll reads every customer again, with or without access", async () => {

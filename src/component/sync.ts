@@ -7,10 +7,15 @@ import {
   internalQuery,
   type MutationCtx,
 } from "./_generated/server.js";
-import { deleteLegacyEntitlements, legacyEntitlements } from "./legacy.js";
-import { readCustomer, RevenueCatError } from "./revenuecat.js";
+import {
+  deleteLegacy,
+  deleteLegacyEntitlements,
+  legacyEntitlements,
+} from "./legacy.js";
+import { readAliases, readCustomer, RevenueCatError } from "./revenuecat.js";
 import { names, snapshot } from "./schema.js";
 import {
+  isAnonymous,
   lastRead,
   NEVER,
   nextSlot,
@@ -35,8 +40,20 @@ export async function requestRead(
   appUserId: string,
 ): Promise<void> {
   const row = await readOf(ctx, appUserId);
-  if (row?.deleted) return;
+  if (row?.deleted && !isAnonymous(appUserId)) return;
   await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), { attempts: 0 });
+}
+
+/** Deletes the customer. The mark stays, so a late webhook can't bring them back. */
+export async function forget(
+  ctx: MutationCtx,
+  appUserId: string,
+  dueAt = NEVER,
+): Promise<void> {
+  const subscriber = await subscriberOf(ctx, appUserId);
+  if (subscriber) await ctx.db.delete("subscribers", subscriber._id);
+  await deleteLegacy(ctx, appUserId);
+  await scheduleRead(ctx, appUserId, dueAt, { attempts: 0, deleted: true });
 }
 
 export const read = internalAction({
@@ -45,8 +62,14 @@ export const read = internalAction({
   handler: async (ctx, { appUserId }) => {
     const startedAt = Date.now();
     try {
-      const cached = await ctx.runQuery(internal.sync.getNames, {});
-      const result = await readCustomer(env, appUserId, cached);
+      const known = await ctx.runQuery(internal.sync.known, { appUserId });
+      if (known.deleted) {
+        const others = await readAliases(env, appUserId);
+        for (const other of [...others, appUserId])
+          await ctx.runMutation(internal.sync.follow, { appUserId, other });
+        return null;
+      }
+      const result = await readCustomer(env, appUserId, known.names);
       await ctx.runMutation(internal.sync.save, {
         appUserId,
         startedAt,
@@ -125,6 +148,14 @@ export const save = internalMutation({
     }
     const row = await readOf(ctx, args.appUserId);
     if (!row || row.deleted || row.readAt > args.startedAt) return null;
+    const people = await Promise.all(
+      args.mergedInto.map((id) => readOf(ctx, id)),
+    );
+    for (const appUserId of args.mergedInto) await requestRead(ctx, appUserId);
+    if (people.some((person) => person?.deleted)) {
+      await forget(ctx, args.appUserId);
+      return null;
+    }
     const { entitlements } = args.snapshot;
     const soonest = Math.min(
       args.startedAt + RECHECK,
@@ -141,7 +172,19 @@ export const save = internalMutation({
       attempts: 0,
     });
     await store(ctx, args.appUserId, args.snapshot);
-    for (const appUserId of args.mergedInto) await requestRead(ctx, appUserId);
+    return null;
+  },
+});
+
+/** Goes through a deleted customer's IDs: old anonymous ones go too, others are read. */
+export const follow = internalMutation({
+  args: { appUserId: v.string(), other: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { appUserId, other }) => {
+    if (!(await readOf(ctx, appUserId))?.deleted) return null;
+    if (other === appUserId) await scheduleRead(ctx, other, NEVER);
+    else if (!isAnonymous(other)) await requestRead(ctx, other);
+    else if (!isAnonymous(appUserId)) await forget(ctx, other);
     return null;
   },
 });
@@ -155,11 +198,12 @@ export const fail = internalMutation({
   returns: v.null(),
   handler: async (ctx, { appUserId, status, waitMs }) => {
     const row = await readOf(ctx, appUserId);
-    if (!row || row.deleted) return null;
+    if (!row) return null;
     const subscriber = await subscriberOf(ctx, appUserId);
     const attempts = row.attempts + 1;
     const backoff = Math.min(5_000 * 2 ** row.attempts, HOUR);
-    const missing = status === 404 && attempts >= NOT_FOUND_ATTEMPTS;
+    const missing =
+      status === 404 && (row.deleted || attempts >= NOT_FOUND_ATTEMPTS);
     const wait = missing
       ? subscriber
         ? 24 * HOUR
@@ -181,10 +225,13 @@ export const fail = internalMutation({
   },
 });
 
-export const getNames = internalQuery({
-  args: {},
-  returns: names,
-  handler: async (ctx) => (await ctx.db.query("names").first())?.names ?? {},
+export const known = internalQuery({
+  args: { appUserId: v.string() },
+  returns: v.object({ names, deleted: v.boolean() }),
+  handler: async (ctx, { appUserId }) => ({
+    names: (await ctx.db.query("names").first())?.names ?? {},
+    deleted: !!(await readOf(ctx, appUserId))?.deleted,
+  }),
 });
 
 export const refreshAll = internalMutation({

@@ -43,13 +43,14 @@ export const lastRead = (row: Doc<"reads"> | null) =>
 export const nextSlot = (row: Doc<"reads"> | null, gap: number) =>
   Math.max(Date.now(), lastRead(row) + gap);
 
-/** Reads the customer at `dueAt`, unless an earlier read is already waiting. */
+/** Reads the customer at `at`, unless an earlier read is already waiting. */
 export async function scheduleRead(
   ctx: MutationCtx,
   appUserId: string,
-  dueAt: number,
+  at: number,
   fields: Partial<Doc<"reads">> = {},
 ): Promise<void> {
+  const dueAt = Math.max(at, Date.now());
   const row = await readOf(ctx, appUserId);
   const waiting = await waitingJob(ctx, row);
   if (row && waiting && waiting.scheduledTime <= dueAt)
@@ -65,23 +66,5 @@ export async function scheduleRead(
     appUserId,
     attempts: 0,
     ...next,
-  });
-}
-
-/** Stops reading the customer. The row stays, so a late webhook can't start again. */
-export async function stopReading(
-  ctx: MutationCtx,
-  appUserId: string,
-): Promise<void> {
-  const row = await readOf(ctx, appUserId);
-  const waiting = await waitingJob(ctx, row);
-  if (waiting) await ctx.scheduler.cancel(waiting._id);
-  if (row) await ctx.db.delete("reads", row._id);
-  await ctx.db.insert("reads", {
-    appUserId,
-    dueAt: NEVER,
-    readAt: 0,
-    attempts: 0,
-    deleted: true,
   });
 }

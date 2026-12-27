@@ -45,7 +45,7 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - Late and out-of-order events no longer change access.
 - A product change no longer leaves a duplicate subscription (#29).
 - A webhook that arrives after `deleteCustomer` no longer stores the customer
-  again.
+  again, and data under their old anonymous ID is deleted with them.
 
 ### Removed
 

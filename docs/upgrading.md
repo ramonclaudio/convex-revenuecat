@@ -27,7 +27,9 @@ payloads and so on), delete it. This can't be undone:
 npx convex run --component revenuecat legacy:purge
 ```
 
-`deleteCustomer` also removes a customer's old rows.
+`deleteCustomer` also removes a customer's old rows. If you deleted people under
+0.3, call it once more for them: that also removes data under the anonymous ID
+they had before logging in, unless you deleted them at RevenueCat too.
 
 ## What replaces what
 
