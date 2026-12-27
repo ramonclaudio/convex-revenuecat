@@ -29,6 +29,17 @@ const SIGNATURE_TOLERANCE_S = 300;
 const MAX_BODY_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
+/** Convex refuses names that start with $ or aren't ASCII, as metadata can have. */
+const withValidNames = (_: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).map(([name, field]) => [
+          /^\$|[^ -~]/.test(name) ? encodeURIComponent(name) : name,
+          field,
+        ]),
+      )
+    : value;
+
 const withoutBearer = (header: string) =>
   header.replace(/^\s*bearer\s/i, "").trim();
 
@@ -131,7 +142,7 @@ http.route({
       return new Response(null, { status: 401 });
     let event;
     try {
-      ({ event } = JSON.parse(new TextDecoder().decode(body)));
+      ({ event } = JSON.parse(new TextDecoder().decode(body), withValidNames));
     } catch {
       return new Response(null, { status: 400 });
     }

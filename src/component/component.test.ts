@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api.js";
 import { internalMutation } from "./_generated/server.js";
-import { accessChangeArgs } from "./hooks.js";
+import { accessChangeArgs, eventArgs } from "./hooks.js";
 import schema from "./schema.js";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -231,6 +231,41 @@ describe("webhook", () => {
     expect(await post(t, "null")).toBe(400);
     expect(await post(t, { type: "TEST" })).toBe(400);
     expect(await post(t, " ".repeat(1024 * 1024 + 1))).toBe(413);
+  });
+
+  test("takes metadata with names that Convex refuses", async () => {
+    const seen: unknown[] = [];
+    const t = convexTest(schema, {
+      ...modules,
+      "./app.ts": async () => ({
+        onEvent: internalMutation({
+          args: eventArgs,
+          returns: v.null(),
+          handler: async (_, { event }) => {
+            seen.push(event.metadata);
+            return null;
+          },
+        }),
+      }),
+    });
+    const handle = await t.run(() =>
+      createFunctionHandle(anyApi.app!.onEvent!),
+    );
+    vi.stubEnv("ON_EVENT", handle);
+    customers.set("ann", premium());
+    const metadata = { plan: "a", $ref: ["b"], é: { 日: "c" }, "a\tb": null };
+    const purchase = { app_user_id: "ann", metadata };
+    expect(await post(t, event("INITIAL_PURCHASE", purchase))).toBe(200);
+    await pass(t, 0);
+    expect(await has(t)).toBe(true);
+    expect(seen).toEqual([
+      {
+        plan: "a",
+        "%24ref": ["b"],
+        "%C3%A9": { "%E6%97%A5": "c" },
+        "a%09b": null,
+      },
+    ]);
   });
 
   test("reads at once, then at most every 250 ms", async () => {

@@ -184,6 +184,9 @@ in order. If a hook throws or runs into Convex's one-second limit, only its own
 writes are undone and access is still updated. `ON_ACCESS_CHANGE` isn't called
 again for that change. Schedule slow work instead of doing it in a hook.
 
+Convex doesn't allow names that start with `$` or aren't plain ASCII. If your
+RevenueCat metadata has them, they arrive URL-encoded: `$ref` is `%24ref`.
+
 In a new project, run `npx convex dev` once before adding hooks, so that
 `_generated` exists.
 

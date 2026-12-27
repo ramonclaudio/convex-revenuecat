@@ -46,6 +46,8 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - A product change no longer leaves a duplicate subscription (#29).
 - A webhook that arrives after `deleteCustomer` no longer stores the customer
   again, and data under their old anonymous ID is deleted with them.
+- Events whose metadata has names Convex doesn't allow, such as `é`, are no
+  longer lost.
 
 ### Removed
 
