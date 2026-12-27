@@ -36,10 +36,6 @@ jobs:
           npm ci
           npm run build
 
-      - name: Publish package for testing branch
-        if: matrix.node-version == '26.x'
-        run: npx pkg-pr-new publish || echo "pkg-pr-new failed"
-
       - name: Validate
         run: npm run validate
 
