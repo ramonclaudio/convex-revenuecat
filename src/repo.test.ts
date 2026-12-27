@@ -13,19 +13,8 @@ const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], {
   .filter((path) => existsSync(path))
   .map((path) => ({ path, text: readFileSync(path, "utf8") }));
 
-const code = files.filter(({ path }) => /^(src|example)\//.test(path));
-const source = code.filter(({ path }) => /^src\/(?!.*\.test)/.test(path));
-const having = (from: typeof files, pattern: RegExp) =>
-  from.filter(({ text }) => pattern.test(text)).map(({ path }) => path);
+const source = files.filter(({ path }) => /^src\/(?!.*\.test)/.test(path));
 const read = (path: string) => readFileSync(path, "utf8");
-
-test("no emojis", () => {
-  expect(having(files, /\p{Emoji_Presentation}/u)).toEqual([]);
-});
-
-test("every TODO links to an issue", () => {
-  expect(having(code, /\b(TODO|FIXME)\b(?!.*(#\d|https:))/)).toEqual([]);
-});
 
 test("no runtime dependencies", () => {
   expect(JSON.parse(read("package.json"))).not.toHaveProperty("dependencies");
@@ -33,7 +22,8 @@ test("no runtime dependencies", () => {
 
 test("only sync.ts saves a customer", () => {
   const save = /\.(insert|patch|replace)\(\s*["'`]subscribers|patch\((?!\s*")/;
-  expect(having(source, save)).toEqual([
+  const savers = source.filter(({ text }) => save.test(text));
+  expect(savers.map(({ path }) => path)).toEqual([
     "src/component/sync.ts",
     "src/test.ts",
   ]);

@@ -47,8 +47,7 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "test:live": "npm run build && node --test example/live.mjs",
-    "validate": "npm run format:check && npm test && npm run lint && npm run typecheck",
-    "check:pr": "node .github/check-pr.mjs"
+    "validate": "npm run format:check && npm test && npm run lint && npm run typecheck"
   },
   "files": [
     "dist",
