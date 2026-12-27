@@ -454,6 +454,27 @@ describe("access", () => {
     expect(next!.scheduledTime).toBe(NOW + 20_250);
   });
 
+  test("a late answer keeps its distance from the read after it", async () => {
+    const t = setup();
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await post(t, event("INITIAL_PURCHASE"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await post(t, event("RENEWAL"));
+    await vi.advanceTimersByTimeAsync(1);
+    await t.mutation(internal.sync.save, {
+      appUserId: "ann",
+      startedAt: NOW,
+      snapshot: {
+        entitlements: [{ id: "premium", expiresAt: NOW + 5_000 }],
+        subscriptions: [],
+      },
+      names: {},
+      mergedInto: [],
+    });
+    const [next] = await waitingJobs(t);
+    expect(next!.scheduledTime).toBe(NOW + 20_250);
+  });
+
   test("a read under way when the customer is deleted saves nothing", async () => {
     const t = setup();
     await subscribed(t);
@@ -780,6 +801,17 @@ describe("RevenueCat's own rules", () => {
     await pass(t, 5 * 60_000);
     await t.mutation(internal.sync.follow, { appUserId: "ann", other: "ann" });
     await sweep(t);
+    expect(await has(t)).toBe(true);
+  });
+
+  test("someone deleted during an outage can come back right after it", async () => {
+    const t = setup();
+    customers.set("ann", { status: 500, body: {} });
+    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
+    await pass(t, 0);
+    await t.mutation(api.lib.refresh, { appUserId: "ann" });
+    customers.set("ann", premium());
+    await pass(t, 10_000);
     expect(await has(t)).toBe(true);
   });
 

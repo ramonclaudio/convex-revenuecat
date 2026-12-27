@@ -4,7 +4,6 @@ import {
   env,
   internalAction,
   internalMutation,
-  internalQuery,
   type MutationCtx,
 } from "./_generated/server.js";
 import {
@@ -12,7 +11,14 @@ import {
   deleteLegacyEntitlements,
   legacyEntitlements,
 } from "./legacy.js";
-import { readAliases, readCustomer, RevenueCatError } from "./revenuecat.js";
+import {
+  lookUpNames,
+  type Names,
+  readAliases,
+  readCustomer,
+  RevenueCatError,
+  withNames,
+} from "./revenuecat.js";
 import { names, snapshot } from "./schema.js";
 import {
   isAnonymous,
@@ -57,24 +63,29 @@ export async function forget(
 }
 
 export const read = internalAction({
-  args: { appUserId: v.string() },
+  args: { appUserId: v.string(), deleted: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { appUserId }) => {
+  handler: async (ctx, { appUserId, deleted }) => {
     const startedAt = Date.now();
     try {
-      const known = await ctx.runQuery(internal.sync.known, { appUserId });
-      if (known.deleted) {
+      if (deleted) {
         const others = await readAliases(env, appUserId);
         for (const other of [...others, appUserId])
           await ctx.runMutation(internal.sync.follow, { appUserId, other });
         return null;
       }
-      const result = await readCustomer(env, appUserId, known.names);
-      await ctx.runMutation(internal.sync.save, {
-        appUserId,
-        startedAt,
-        ...result,
+      const { unnamed, ...rest } = await readCustomer(env, appUserId);
+      const answer = { appUserId, startedAt, ...rest };
+      const unknown: string[] = await ctx.runMutation(internal.sync.save, {
+        ...answer,
+        names: {},
+        unnamed,
       });
+      if (unknown.length)
+        await ctx.runMutation(internal.sync.save, {
+          ...answer,
+          names: await lookUpNames(env, rest.snapshot, unknown),
+        });
     } catch (error) {
       const { status, waitMs } =
         error instanceof RevenueCatError ? error : { status: 0, waitMs: 0 };
@@ -136,25 +147,28 @@ export const save = internalMutation({
     snapshot,
     names,
     mergedInto: v.array(v.string()),
+    unnamed: v.optional(v.array(v.string())),
   },
-  returns: v.null(),
+  returns: v.array(v.string()),
   handler: async (ctx, args) => {
-    if (Object.keys(args.names).length) {
-      const old = await ctx.db.query("names").first();
-      if (old) await ctx.db.delete("names", old._id);
-      const both = { ...old?.names, ...args.names };
-      const fits = Object.keys(both).length <= MAX_NAMES;
-      await ctx.db.insert("names", { names: fits ? both : args.names });
-    }
     const row = await readOf(ctx, args.appUserId);
-    if (!row || row.deleted || row.readAt > args.startedAt) return null;
+    if (!row || row.deleted || row.readAt > args.startedAt) return [];
+    const old = await ctx.db.query("names").first();
+    const known: Names = { ...old?.names, ...args.names };
+    const unknown = (args.unnamed ?? []).filter((id) => !known[id]);
+    if (unknown.length) return unknown;
+    if (Object.keys(args.names).some((id) => !old?.names[id])) {
+      if (old) await ctx.db.delete("names", old._id);
+      const fits = Object.keys(known).length <= MAX_NAMES;
+      await ctx.db.insert("names", { names: fits ? known : args.names });
+    }
     const people = await Promise.all(
       args.mergedInto.map((id) => readOf(ctx, id)),
     );
     for (const appUserId of args.mergedInto) await requestRead(ctx, appUserId);
     if (people.some((person) => person?.deleted)) {
       await forget(ctx, args.appUserId);
-      return null;
+      return [];
     }
     const { entitlements } = args.snapshot;
     const soonest = Math.min(
@@ -167,12 +181,13 @@ export const save = internalMutation({
       : soonest > args.startedAt
         ? soonest
         : retryAt;
-    await scheduleRead(ctx, args.appUserId, dueAt, {
+    const free = nextSlot(row, EVENT_GAP);
+    await scheduleRead(ctx, args.appUserId, Math.max(dueAt, free), {
       readAt: Math.max(args.startedAt, lastRead(row)),
       attempts: 0,
     });
-    await store(ctx, args.appUserId, args.snapshot);
-    return null;
+    await store(ctx, args.appUserId, withNames(args.snapshot, known));
+    return [];
   },
 });
 
@@ -223,15 +238,6 @@ export const fail = internalMutation({
       });
     return null;
   },
-});
-
-export const known = internalQuery({
-  args: { appUserId: v.string() },
-  returns: v.object({ names, deleted: v.boolean() }),
-  handler: async (ctx, { appUserId }) => ({
-    names: (await ctx.db.query("names").first())?.names ?? {},
-    deleted: !!(await readOf(ctx, appUserId))?.deleted,
-  }),
 });
 
 export const refreshAll = internalMutation({

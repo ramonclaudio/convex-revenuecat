@@ -2,7 +2,7 @@ import type { Infer } from "convex/values";
 import type { snapshot } from "./schema.js";
 import { isAnonymous } from "./tables.js";
 
-type Names = Record<string, string>;
+export type Names = Record<string, string>;
 type Snapshot = Infer<typeof snapshot>;
 type Page<T> = { items: T[]; next_page?: string | null };
 type Credentials = { API_KEY: string; PROJECT_ID: string };
@@ -75,27 +75,6 @@ async function all<T>(env: Credentials, first: Page<T> | string): Promise<T[]> {
   return items;
 }
 
-/** The name apps use for an ID, or null if RevenueCat no longer has it. */
-async function nameOf(
-  env: Credentials,
-  project: string,
-  kind: "entitlements" | "products",
-  id: string,
-): Promise<string | null> {
-  try {
-    const item = await get<{ lookup_key?: string; store_identifier?: string }>(
-      env,
-      `${project}/${kind}/${encodeURIComponent(id)}`,
-    );
-    return item.lookup_key ?? item.store_identifier ?? null;
-  } catch (error) {
-    if (!(error instanceof RevenueCatError) || error.status !== 404)
-      throw error;
-    console.error(`[revenuecat] ${id} is not in RevenueCat's ${kind}`);
-    return null;
-  }
-}
-
 const projectPath = (env: Credentials) =>
   `/v2/projects/${encodeURIComponent(env.PROJECT_ID)}`;
 
@@ -115,14 +94,8 @@ export async function readAliases(
 export async function readCustomer(
   env: Credentials,
   appUserId: string,
-  known: Names,
-): Promise<{
-  snapshot: Snapshot;
-  names: Names;
-  mergedInto: string[];
-}> {
+): Promise<{ snapshot: Snapshot; unnamed: string[]; mergedInto: string[] }> {
   const now = Date.now();
-  const project = projectPath(env);
   const path = customerPath(env, appUserId);
   const [customer, subscriptions, aliases] = await Promise.all([
     get<ApiCustomer>(env, path),
@@ -133,31 +106,14 @@ export async function readCustomer(
     throw new RevenueCatError(502, 0, "RevenueCat sent no entitlements");
   const active = await all(env, customer.active_entitlements);
 
-  const listed = subscriptions.flatMap((s) => s.entitlements.items);
-  const names = { ...known };
-  for (const { id, lookup_key } of listed) names[id] = lookup_key;
-  const learned: Names = {};
-  const learn = (kind: "entitlements" | "products", ids: string[]) =>
-    [...new Set(ids)]
-      .filter((id) => !names[id])
-      .map(async (id) => {
-        const name = await nameOf(env, project, kind, id);
-        if (name) names[id] = learned[id] = name;
-      });
-  await Promise.all([
-    ...learn(
-      "entitlements",
-      active.map((a) => a.entitlement_id),
+  const listed = new Map(
+    subscriptions.flatMap((s) =>
+      s.entitlements.items.map((e) => [e.id, e.lookup_key]),
     ),
-    ...learn(
-      "products",
-      subscriptions.flatMap((s) => s.product_id ?? []),
-    ),
-  ]);
-
+  );
   const entitlements = new Map(
     active.map((a) => [
-      names[a.entitlement_id] ?? a.entitlement_id,
+      listed.get(a.entitlement_id) ?? a.entitlement_id,
       a.expires_at,
     ]),
   );
@@ -176,8 +132,13 @@ export async function readCustomer(
   }
 
   return {
-    names: learned,
     mergedInto: aliases.filter((id) => !isAnonymous(id)),
+    unnamed: [
+      ...new Set([
+        ...active.map((a) => a.entitlement_id).filter((id) => !listed.has(id)),
+        ...subscriptions.flatMap((s) => s.product_id ?? []),
+      ]),
+    ],
     snapshot: {
       entitlements: [...entitlements].map(([id, expiresAt]) => ({
         id,
@@ -185,7 +146,7 @@ export async function readCustomer(
       })),
       subscriptions: subscriptions.map((s) => ({
         id: s.id,
-        productId: (s.product_id && names[s.product_id]) ?? s.product_id,
+        productId: s.product_id,
         entitlementIds: s.entitlements.items.map((e) => e.lookup_key),
         store: s.store,
         status: s.status,
@@ -199,3 +160,41 @@ export async function readCustomer(
     },
   };
 }
+
+/** Asks RevenueCat for the names apps use. IDs it no longer has are left out. */
+export async function lookUpNames(
+  env: Credentials,
+  { subscriptions }: Snapshot,
+  ids: string[],
+): Promise<Names> {
+  const names: Names = {};
+  const lookUp = async (id: string) => {
+    const isProduct = subscriptions.some((s) => s.productId === id);
+    const kind = isProduct ? "products" : "entitlements";
+    try {
+      const item = await get<{
+        lookup_key?: string;
+        store_identifier?: string;
+      }>(env, `${projectPath(env)}/${kind}/${encodeURIComponent(id)}`);
+      const name = item.lookup_key ?? item.store_identifier;
+      if (name) names[id] = name;
+    } catch (error) {
+      if (!(error instanceof RevenueCatError) || error.status !== 404)
+        throw error;
+      console.error(`[revenuecat] ${id} is not in RevenueCat's ${kind}`);
+    }
+  };
+  await Promise.all(ids.map(lookUp));
+  return names;
+}
+
+export const withNames = (customer: Snapshot, names: Names): Snapshot => ({
+  entitlements: customer.entitlements.map((e) => ({
+    ...e,
+    id: names[e.id] ?? e.id,
+  })),
+  subscriptions: customer.subscriptions.map((s) => ({
+    ...s,
+    productId: (s.productId && names[s.productId]) ?? s.productId,
+  })),
+});
