@@ -6,11 +6,7 @@ import {
   internalMutation,
   type MutationCtx,
 } from "./_generated/server.js";
-import {
-  deleteLegacy,
-  deleteLegacyEntitlements,
-  legacyEntitlements,
-} from "./legacy.js";
+import { deleteLegacy, legacyEntitlements } from "./legacy.js";
 import {
   lookUpNames,
   type Names,
@@ -121,10 +117,8 @@ async function store(
       { entitlements: before, subscriptions: row?.subscriptions ?? [] },
       { entitlements: next.entitlements, subscriptions: next.subscriptions },
     ) !== 0;
-  if (!row) {
-    await ctx.db.insert("subscribers", { appUserId, ...next });
-    await deleteLegacyEntitlements(ctx, appUserId);
-  } else if (changed) await ctx.db.patch("subscribers", row._id, next);
+  if (!row) await ctx.db.insert("subscribers", { appUserId, ...next });
+  else if (changed) await ctx.db.patch("subscribers", row._id, next);
   if (!env.ON_ACCESS_CHANGE) return changed;
   const changes = [
     ...next.entitlements

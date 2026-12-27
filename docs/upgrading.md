@@ -20,8 +20,12 @@ until they have been read from RevenueCat, which starts by itself after the
 deploy and handles about 7,000 customers an hour. Past subscribers are read too,
 so anyone 0.3 locked out by mistake gets their access back.
 
-Once you no longer need the old history (invoices, transfers, currency, webhook
-payloads and so on), delete it. This can't be undone:
+The old data stays until you delete it. If you go back to 0.3.2, people have the
+access they had when you upgraded. If you then upgrade again, run
+`npx convex run --component revenuecat sync:refreshAll` once.
+
+Once you're happy with 0.4, delete the old data (invoices, transfers, currency,
+webhook payloads and so on). This can't be undone:
 
 ```bash
 npx convex run --component revenuecat legacy:purge

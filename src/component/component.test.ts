@@ -695,8 +695,22 @@ describe("upgrade from 0.3", () => {
     await t.mutation(api.lib.refresh, { appUserId: "ann" });
     await pass(t, 10_000);
     expect(await has(t)).toBe(false);
-    const rows = await t.run((ctx) => ctx.db.query("entitlements").collect());
-    expect(rows.map((r) => r.appUserId)).toEqual(["cat"]);
+  });
+
+  test("leaves the old rows alone, so going back to 0.3 is safe", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", old("ann"));
+      await ctx.db.insert("entitlements", old("bob", { isActive: false }));
+    });
+    const rows = () => t.run((ctx) => ctx.db.query("entitlements").collect());
+    const before = await rows();
+    customers.set("ann", none);
+    customers.set("bob", premium());
+    await start(t);
+    await pass(t, 1_000);
+    expect([await has(t), await has(t, "bob")]).toEqual([false, true]);
+    expect(await rows()).toEqual(before);
   });
 
   test("gives access back to someone 0.3 locked out by mistake", async () => {
@@ -745,6 +759,14 @@ describe("upgrade from 0.3", () => {
     await t.mutation(internal.legacy.purge, {});
     for (let i = 0; i < 10; i++) await pass(t, 10);
     expect(await left()).toEqual([0, 1, 0, 0, 0, 1]);
+    expect(await has(t, "bob")).toBe(true);
+
+    customers.set("bob", premium());
+    await start(t);
+    await pass(t, 0);
+    await t.mutation(internal.legacy.purge, {});
+    await pass(t, 10);
+    expect(await left()).toEqual([1, 2, 0, 0, 0, 0]);
     expect(await has(t, "bob")).toBe(true);
   });
 });
