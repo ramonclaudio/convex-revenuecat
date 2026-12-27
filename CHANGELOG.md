@@ -2,63 +2,88 @@
 
 ## [Unreleased]
 
-A rewrite. The component now asks RevenueCat who has access instead of working
-it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
+A rewrite. 0.3 worked out who has access from webhook events, so one late event
+could lock out someone who was still paying. The component now asks RevenueCat
+and stores the answer. It has four methods instead of 31, no runtime
+dependencies, and takes up about 140 kB instead of 570 kB.
+
+### Upgrade notes
+
+- This release breaks existing setups. [Upgrading from 0.3](docs/upgrading.md)
+  has every step and what replaces each old method.
+- Create a RevenueCat v2 secret API key and look up your project ID first.
+  Convex refuses the deploy until both are set.
+- `convex` 1.52 or later (was 1.35.1) and Node.js 22 or later (was 20) are
+  required.
+- Nobody loses access while you upgrade. Each customer keeps their old access
+  until they have been read from RevenueCat, and anyone 0.3 locked out by
+  mistake gets it back.
+- Your old data stays until you delete it with `legacy:purge`, so you can still
+  go back to 0.3.2.
+- Invoices, transfers, experiments, consumables and virtual currency are no
+  longer stored. If you use them, save what you need from `ON_EVENT` in your own
+  tables.
 
 ### Changed
 
-- **Breaking:** a RevenueCat v2 API key and project ID are required, and all
-  settings moved to `convex.config.ts`. The component serves its own webhook
-  route, so `registerRoutes` is gone.
-- **Breaking:** `RevenueCat` has four methods: `hasEntitlement`, `getCustomer`,
-  `refresh` and `deleteCustomer`. The upgrade guide maps every old method.
-- **Breaking:** `ON_ACCESS_CHANGE` replaces `onEntitlementActivated` and
-  `onEntitlementDeactivated`. It runs in the same transaction as the change.
-- **Breaking:** the `convex` peer dependency is now `^1.52.0` (was `^1.35.1`)
-  and Node.js 22 or later is required (was 20).
-- Replaced ESLint and Prettier with `oxlint` and `oxfmt`, and updated every dev
-  dependency, including TypeScript 7.
-- CI runs on Node 22 and 26 (was 20 and 24), and runs the built package on a
-  real Convex backend.
-- The package no longer includes source maps.
-- Tests, lint rules and `npm run check:pr` replace most of `CONTRIBUTING.md`,
-  and the Convex AI files are gone.
-- Releases use npm trusted publishing and wait for approval on npm.
+- All settings moved to `convex.config.ts`. The component serves the webhook
+  itself, so `registerRoutes` and `httpHandler` are gone. The URL stays the same
+  unless you passed your own `path`.
+- `getCustomer` returns the customer's active entitlements and all their
+  subscriptions, instead of a stored profile.
+- `deleteCustomer` returns `null` instead of counts, works from a mutation, and
+  also deletes data under the anonymous ID someone had before logging in.
+- `ON_ACCESS_CHANGE` replaces `onEntitlementActivated` and
+  `onEntitlementDeactivated`. It also runs when access simply runs out.
+- For contributors: `oxlint` and `oxfmt` replace ESLint and Prettier, CI tests
+  the built package on a real Convex backend, and releases wait for approval on
+  npm.
 
 ### Added
 
-- `refresh` reads a customer on demand, for example after a login, a purchase or
-  a restore.
+- `refresh` replaces `syncSubscriber`. It reads a customer right away, for
+  example after a purchase, a restore or a login, and needs no payload.
+- `ON_EVENT` runs once for every RevenueCat event. If it throws, RevenueCat
+  sends the event again.
+  [#31](https://github.com/ramonclaudio/convex-revenuecat/issues/31).
+- `SIGNING_SECRET` turns on checks of RevenueCat's HMAC webhook signature.
 - `sync:refreshAll` reads every customer again, for example after you attach an
   entitlement to a product people already own.
-- `setCustomer` in `convex-revenuecat/test` gives a customer access in your own
-  tests.
-- `vCustomer`, a validator for queries that return a customer.
-- `ON_EVENT` runs once for every RevenueCat event (#31). If it throws,
-  RevenueCat sends the event again.
-- RevenueCat's HMAC webhook signatures are checked when `SIGNING_SECRET` is set.
+- `vCustomer` validates queries that return a customer, and `setCustomer` in
+  `convex-revenuecat/test` gives a customer access in your tests.
 
 ### Fixed
 
-- Access that runs out now ends in open live queries about a second later,
-  without a webhook.
-- Late and out-of-order events no longer change access.
-- A product change no longer leaves a duplicate subscription (#29).
+- Late and out-of-order events no longer change who has access.
+- A renewal no longer interrupts access when its webhook is late. If RevenueCat
+  can't be reached at all, access lasts up to three days past its expiry.
+- Access that runs out ends in open live queries about a second later. Before,
+  they kept showing it.
+- Access that RevenueCat has removed no longer stays after a sync.
+  [#30](https://github.com/ramonclaudio/convex-revenuecat/pull/30).
+- A product change no longer leaves a duplicate subscription.
+  [#29](https://github.com/ramonclaudio/convex-revenuecat/issues/29).
+- Buying the same one-time product again no longer overwrites the first
+  purchase. Each one reaches your app through `ON_EVENT`.
+  [#32](https://github.com/ramonclaudio/convex-revenuecat/pull/32).
 - A webhook that arrives after `deleteCustomer` no longer stores the customer
-  again, and data under their old anonymous ID is deleted with them.
-- Events whose metadata has names Convex doesn't allow, such as `é`, are no
-  longer lost.
-- While RevenueCat can't be reached, people whose subscription is due to renew
-  keep their access for up to three days.
+  again.
+- Events with metadata names that Convex doesn't allow, such as `é`, are no
+  longer lost. The names arrive URL-encoded.
 
 ### Removed
 
-- **Breaking:** `api()`, `syncSubscriber`, `willRenew`,
-  `decodeSubscriberAttributes`, `redactPayload` and the invoice, transfer,
-  experiment, consumable and virtual currency queries.
-- The `convex-helpers` dependency, whose older versions have a
-  [security advisory](https://github.com/advisories/GHSA-g5c8-w9fp-h5vm). The
-  package has no runtime dependencies.
+- `api()`. Write your own query instead, as the README shows.
+- `redactPayload`, `getAppUserId` and `decodeSubscriberAttributes`. Webhook
+  payloads and customer attributes are no longer stored.
+- `willRenew`, `wasInTrialEver`, `onCustomerDeleted` and the queries for the
+  data listed in the upgrade notes.
+- Source maps.
+
+### Security
+
+- Dropped `convex-helpers`. 0.3.2 allows versions with a
+  [high-severity advisory](https://github.com/advisories/GHSA-g5c8-w9fp-h5vm).
 
 ## [0.3.2] - 2026-05-27
 
