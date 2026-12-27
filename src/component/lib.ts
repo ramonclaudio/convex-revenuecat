@@ -38,10 +38,7 @@ export const refresh = mutation({
   returns: v.null(),
   handler: async (ctx, { appUserId }) => {
     const dueAt = nextSlot(await readOf(ctx, appUserId), REFRESH_GAP);
-    await scheduleRead(ctx, appUserId, dueAt, {
-      attempts: 0,
-      deleted: undefined,
-    });
+    await scheduleRead(ctx, appUserId, dueAt, { deleted: undefined });
     return null;
   },
 });

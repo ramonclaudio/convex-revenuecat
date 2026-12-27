@@ -1,14 +1,14 @@
 import { defineSchema, defineTable } from "convex/server";
 import { type Infer, v } from "convex/values";
 
-export const entitlement = v.object({
+const entitlement = v.object({
   id: v.string(),
   expiresAt: v.union(v.number(), v.null()),
 });
 
 export type Entitlement = Infer<typeof entitlement>;
 
-export const subscription = v.object({
+const subscription = v.object({
   id: v.string(),
   productId: v.union(v.string(), v.null()),
   entitlementIds: v.array(v.string()),
@@ -48,10 +48,9 @@ export default defineSchema({
   })
     .index("by_app_user_id", ["appUserId"])
     .index("by_due_at", ["dueAt"]),
-  events: defineTable({ eventId: v.string(), type: v.string() }).index(
-    "by_event_id",
-    ["eventId"],
-  ),
+  events: defineTable({ eventId: v.string() }).index("by_event_id", [
+    "eventId",
+  ]),
   names: defineTable({ names }),
   customers: legacy,
   subscriptions: legacy,

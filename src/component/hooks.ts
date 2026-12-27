@@ -1,4 +1,4 @@
-import { type Infer, v } from "convex/values";
+import { v } from "convex/values";
 
 export const accessChangeArgs = {
   appUserId: v.string(),
@@ -8,6 +8,3 @@ export const accessChangeArgs = {
 };
 
 export const eventArgs = { event: v.any() };
-
-const accessChange = v.object(accessChangeArgs);
-export type AccessChange = Infer<typeof accessChange>;

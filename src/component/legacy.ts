@@ -19,7 +19,6 @@ const USER_TABLES = [
   "virtualCurrencyTransactions",
   "webhookEvents",
 ] as const;
-const HISTORY_TABLES = [...USER_TABLES, "transfers", "rateLimits"] as const;
 
 export async function legacyEntitlements(
   ctx: QueryCtx,
@@ -57,21 +56,20 @@ export async function deleteLegacy(
 }
 
 export const upgrade = internalMutation({
-  args: { cursor: v.union(v.string(), v.null()), queued: v.number() },
+  args: { cursor: v.optional(v.string()), queued: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { cursor, queued }) => {
+  handler: async (ctx, { cursor = null, queued = 0 }) => {
     const { page, isDone, continueCursor } = await ctx.db
       .query("entitlements")
       .paginate({ cursor, numItems: 200 });
-    let count = queued;
     for (const { appUserId } of page) {
       if (await readOf(ctx, appUserId)) continue;
-      await scheduleRead(ctx, appUserId, Date.now() + count++ * SPACING);
+      await scheduleRead(ctx, appUserId, Date.now() + queued++ * SPACING);
     }
     if (!isDone)
       await ctx.scheduler.runAfter(0, internal.legacy.upgrade, {
         cursor: continueCursor,
-        queued: count,
+        queued,
       });
     return null;
   },
@@ -81,7 +79,7 @@ export const purge = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    for (const table of HISTORY_TABLES) {
+    for (const table of [...USER_TABLES, "transfers", "rateLimits"] as const) {
       let deleted = 0;
       for (const row of await ctx.db.query(table).take(500)) {
         if ("entitlementId" in row && (await isNeeded(ctx, row.appUserId)))

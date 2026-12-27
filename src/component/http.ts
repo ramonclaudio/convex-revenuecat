@@ -26,7 +26,6 @@ const NO_ACCESS_CHANGE = new Set([
   "EXPERIMENT_EXPOSURE",
 ]);
 const SIGNATURE_TOLERANCE_S = 300;
-const MAX_BODY_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
 /** Convex refuses names that start with $ or aren't ASCII, as metadata can have. */
@@ -112,7 +111,7 @@ export const receive = internalMutation({
       !(await succeeded(ctx.runMutation(env.ON_EVENT, { event })))
     )
       return false;
-    await ctx.db.insert("events", { eventId: event.id, type: event.type });
+    await ctx.db.insert("events", { eventId: event.id });
     return true;
   },
 });
@@ -131,8 +130,6 @@ http.route({
     )
       return new Response(null, { status: 401 });
     const body = new Uint8Array(await request.arrayBuffer());
-    if (body.length > MAX_BODY_BYTES)
-      return new Response(null, { status: 413 });
     const signature =
       request.headers.get("x-revenuecat-webhook-signature") ?? "";
     if (
@@ -146,7 +143,7 @@ http.route({
     } catch {
       return new Response(null, { status: 400 });
     }
-    if (typeof event?.id !== "string" || typeof event.type !== "string")
+    if (typeof event?.id !== "string")
       return new Response(null, { status: 400 });
     const { subscriber_attributes: _, ...rest } = event;
     const handled = await ctx.runMutation(internal.http.receive, {

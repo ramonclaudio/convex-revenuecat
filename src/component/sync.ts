@@ -47,7 +47,6 @@ export async function requestRead(
   const row = await readOf(ctx, appUserId);
   if (row?.deleted && !isAnonymous(appUserId)) return;
   await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), {
-    attempts: 0,
     newsAt: Math.max(newsAt, row?.newsAt ?? 0),
   });
 }
@@ -61,7 +60,7 @@ export async function forget(
   const subscriber = await subscriberOf(ctx, appUserId);
   if (subscriber) await ctx.db.delete("subscribers", subscriber._id);
   await deleteLegacy(ctx, appUserId);
-  await scheduleRead(ctx, appUserId, dueAt, { attempts: 0, deleted: true });
+  await scheduleRead(ctx, appUserId, dueAt, { deleted: true });
 }
 
 export const read = internalAction({
@@ -128,13 +127,12 @@ async function store(
       .filter((b) => !next.entitlements.some((e) => e.id === b.id))
       .map((b) => ({ ...b, active: false })),
   ];
-  for (const { id: entitlementId, active, expiresAt } of changes)
+  for (const { id: entitlementId, ...change } of changes)
     await succeeded(
       ctx.runMutation(env.ON_ACCESS_CHANGE, {
         appUserId,
         entitlementId,
-        active,
-        expiresAt,
+        ...change,
       }),
     );
   return changed;
@@ -176,12 +174,11 @@ export const save = internalMutation({
       args.startedAt + RECHECK,
       ...entitlements.map((e) => (e.expiresAt ?? NEVER) + AFTER_EXPIRY),
     );
-    const retryAt = args.startedAt + MINUTE;
     const dueAt = !entitlements.length
       ? NEVER
       : soonest > args.startedAt
         ? soonest
-        : retryAt;
+        : args.startedAt + MINUTE;
     const next = withNames(args.snapshot, known);
     const changed = await store(ctx, args.appUserId, next);
     const checks = (changed ? CHECKS.slice(1) : CHECKS)
@@ -191,7 +188,6 @@ export const save = internalMutation({
     const nextAt = Math.max(Math.min(dueAt, ...checks), free);
     await scheduleRead(ctx, args.appUserId, nextAt, {
       readAt: Math.max(args.startedAt, lastRead(row)),
-      attempts: 0,
     });
     return [];
   },
@@ -237,7 +233,7 @@ export const fail = internalMutation({
       (e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE > now,
     );
     const cutoffs = kept.map((e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE);
-    const dueAt = Math.min(now + wait, NEVER, ...cutoffs);
+    const dueAt = Math.min(now + wait, ...cutoffs);
     await scheduleRead(ctx, appUserId, dueAt, { attempts });
     if (subscriber || kept.length)
       await store(ctx, appUserId, {

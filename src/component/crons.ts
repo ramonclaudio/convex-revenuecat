@@ -9,8 +9,5 @@ crons.interval(
   internal.sync.forgetEvents,
   {},
 );
-crons.interval("upgrade from 0.3", { hours: 24 }, internal.legacy.upgrade, {
-  cursor: null,
-  queued: 0,
-});
+crons.interval("upgrade from 0.3", { hours: 24 }, internal.legacy.upgrade, {});
 export default crons;

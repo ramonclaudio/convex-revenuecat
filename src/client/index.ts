@@ -5,11 +5,7 @@ import type {
 } from "convex/server";
 import type { ComponentApi } from "../component/_generated/component.js";
 
-export {
-  type AccessChange,
-  accessChangeArgs,
-  eventArgs,
-} from "../component/hooks.js";
+export { accessChangeArgs, eventArgs } from "../component/hooks.js";
 export { snapshot as vCustomer } from "../component/schema.js";
 
 type QueryCtx = Pick<GenericQueryCtx<GenericDataModel>, "runQuery">;

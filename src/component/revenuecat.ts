@@ -34,9 +34,9 @@ export class RevenueCatError extends Error {
   constructor(
     readonly status: number,
     readonly waitMs: number,
-    problem = `RevenueCat answered ${status}`,
+    message: string,
   ) {
-    super(problem);
+    super(message);
   }
 }
 
@@ -46,17 +46,13 @@ async function get<T>(env: Credentials, path: string): Promise<T> {
     signal: AbortSignal.timeout(30_000),
   });
   if (response.ok) return (await response.json()) as T;
-  const { backoff_ms = 0 } = (await response.json().catch(() => ({}))) as {
-    backoff_ms?: number;
-  };
-  const retryAfterMs =
-    Number(response.headers.get("retry-after") ?? 0) * 1000 || 0;
+  const { status, headers } = response;
   throw new RevenueCatError(
-    response.status,
-    Math.max(backoff_ms, retryAfterMs),
-    response.status === 401 || response.status === 403
-      ? `RevenueCat refused API_KEY (${response.status}). It must be a v2 key for PROJECT_ID that can read customers, subscriptions, entitlements and products.`
-      : undefined,
+    status,
+    Number(headers.get("retry-after")) * 1000 || 0,
+    status === 401 || status === 403
+      ? `RevenueCat refused API_KEY (${status}). It must be a v2 key for PROJECT_ID that can read customers, subscriptions, entitlements and products.`
+      : `RevenueCat answered ${status}`,
   );
 }
 

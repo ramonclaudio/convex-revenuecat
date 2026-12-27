@@ -57,8 +57,9 @@ export async function scheduleRead(
   const waiting = await waitingJob(ctx, row);
   const deleted = "deleted" in fields ? fields.deleted : row?.deleted;
   const dueAt = Math.min(at, waiting?.scheduledTime ?? NEVER);
+  const next = { attempts: 0, ...fields };
   if (row && waiting?.scheduledTime === dueAt && row.deleted === deleted)
-    return await ctx.db.patch("reads", row._id, fields);
+    return await ctx.db.patch("reads", row._id, next);
   if (waiting) await ctx.scheduler.cancel(waiting._id);
   const jobId =
     dueAt < NEVER
@@ -67,11 +68,7 @@ export async function scheduleRead(
           deleted,
         })
       : undefined;
-  const next = { readAt: lastRead(row), ...fields, dueAt, jobId };
-  if (row) return await ctx.db.patch("reads", row._id, next);
-  await ctx.db.insert("reads", {
-    appUserId,
-    attempts: 0,
-    ...next,
-  });
+  const read = { readAt: lastRead(row), ...next, dueAt, jobId };
+  if (row) await ctx.db.patch("reads", row._id, read);
+  else await ctx.db.insert("reads", { appUserId, ...read });
 }

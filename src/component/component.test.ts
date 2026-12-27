@@ -230,7 +230,6 @@ describe("webhook", () => {
     expect(await post(t, "not json")).toBe(400);
     expect(await post(t, "null")).toBe(400);
     expect(await post(t, { type: "TEST" })).toBe(400);
-    expect(await post(t, " ".repeat(1024 * 1024 + 1))).toBe(413);
   });
 
   test("takes metadata with names that Convex refuses", async () => {
@@ -670,8 +669,7 @@ describe("upgrade from 0.3", () => {
     expiresAtMs: NOW + DAY,
     ...fields,
   });
-  const start = (t: Test) =>
-    t.mutation(internal.legacy.upgrade, { cursor: null, queued: 0 });
+  const start = (t: Test) => t.mutation(internal.legacy.upgrade, {});
 
   test("keeps old access until the customer has been read", async () => {
     const t = setup();
