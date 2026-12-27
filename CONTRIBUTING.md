@@ -140,6 +140,10 @@ npm run test:live
 ```
 
 `src/component/component.test.ts` runs the component against a fake RevenueCat.
+`src/component/model.test.ts` plays random histories of purchases, webhooks,
+outages and crashes, and checks after every step that nobody has the wrong
+access. A failure prints its seed. To run more of them, use
+`RUNS=2000 DEPTH=3 npx vitest run src/component/model.test.ts`.
 `example/convex/revenuecat.test.ts` uses the package the way an app does.
 `example/live.mjs` runs the built package on a local Convex backend, which it
 downloads the first time (about 54 MB). It needs no Convex account.

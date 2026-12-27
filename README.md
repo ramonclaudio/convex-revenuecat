@@ -175,8 +175,10 @@ carries their ID, and take coins back on `CANCELLATION`, which RevenueCat sends
 when a one-time purchase is refunded.
 [The example](example/convex/revenuecat.ts) does both, with a test.
 
-RevenueCat waits for `ON_EVENT` to finish, so schedule slow work instead of
-doing it there.
+Both hooks run inside the component's own transaction, so changes always arrive
+in order. If a hook throws or runs into Convex's one-second limit, only its own
+writes are undone and access is still updated. `ON_ACCESS_CHANGE` isn't called
+again for that change. Schedule slow work instead of doing it in a hook.
 
 In a new project, run `npx convex dev` once before adding hooks, so that
 `_generated` exists.
@@ -186,7 +188,8 @@ In a new project, run `npx convex dev` once before adding hooks, so that
 - A webhook, a `refresh` or an expiry makes the component read the customer from
   RevenueCat and save the answer. The event itself never decides access, so
   late, repeated or reordered events can't break it.
-- A burst of events for one customer causes one read.
+- A webhook is read at once. More events for the same customer share the next
+  read, at least 250 ms later.
 - Access ends about a second after it expires, without a webhook.
 - If RevenueCat can't be reached, reads are retried and access lasts one hour
   past its expiry.

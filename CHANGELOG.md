@@ -13,13 +13,14 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
 - **Breaking:** `RevenueCat` has four methods: `hasEntitlement`, `getCustomer`,
   `refresh` and `deleteCustomer`. The upgrade guide maps every old method.
 - **Breaking:** `ON_ACCESS_CHANGE` replaces `onEntitlementActivated` and
-  `onEntitlementDeactivated`.
+  `onEntitlementDeactivated`. It runs in the same transaction as the change.
 - **Breaking:** the `convex` peer dependency is now `^1.52.0` (was `^1.35.1`)
   and Node.js 22 or later is required (was 20).
 - Replaced ESLint and Prettier with `oxlint` and `oxfmt`, and updated every dev
   dependency, including TypeScript 7.
 - CI runs on Node 22 and 26 (was 20 and 24), and runs the built package on a
   real Convex backend.
+- The package no longer includes source maps.
 - Releases use npm trusted publishing and wait for approval on npm.
 
 ### Added
