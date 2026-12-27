@@ -21,6 +21,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Node setup
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -40,6 +42,13 @@ jobs:
 
       - name: Validate
         run: npm run validate
+
+      - name: Check commits and changelog
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: npm run check:pr "$BASE" "$HEAD"
 
       - name: Run on a real backend and check the generated code
         if: matrix.node-version == '26.x'

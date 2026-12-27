@@ -109,12 +109,12 @@ it from `ctx.auth`, never from the client, or anyone could read anyone's
 purchases. With Convex Auth v2, `subject` is a session ID, so use your user's ID
 instead.
 
-| Method                                              | What it does                                                                   |
-| :-------------------------------------------------- | :----------------------------------------------------------------------------- |
-| `hasEntitlement(ctx, { appUserId, entitlementId })` | `true` or `false`.                                                             |
-| `getCustomer(ctx, { appUserId })`                   | Active entitlements and all subscriptions, or `null` for an unknown customer.  |
-| `refresh(ctx, { appUserId })`                       | Asks RevenueCat again, at most every 10 seconds per customer. Returns `null`.  |
-| `deleteCustomer(ctx, { appUserId })`                | Deletes what's stored here about the customer. Their data at RevenueCat stays. |
+| Method                                              | What it does                                                                                    |
+| :-------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| `hasEntitlement(ctx, { appUserId, entitlementId })` | Whether the customer has this entitlement right now.                                            |
+| `getCustomer(ctx, { appUserId })`                   | Active entitlements and all subscriptions, or `null` if unknown.                                |
+| `refresh(ctx, { appUserId })`                       | Reads the customer from RevenueCat again, at most every 10 seconds.                             |
+| `deleteCustomer(ctx, { appUserId })`                | Deletes what's stored here about the customer, except their ID. Their data at RevenueCat stays. |
 
 Call `refresh` from your app after a purchase, a restore or `Purchases.logIn`,
 and when a RevenueCat paywall closes. Access then doesn't wait for the webhook,

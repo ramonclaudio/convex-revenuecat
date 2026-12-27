@@ -53,6 +53,7 @@
     "test:live": "npm run build && node --test example/live.mjs",
     "test:coverage": "vitest run --coverage --coverage.reporter=text",
     "validate": "npm run format:check && npm test && npm run lint && npm run typecheck",
+    "check:pr": "node .github/check-pr.mjs",
     "example": "vite example",
     "example:build": "vite build example"
   },

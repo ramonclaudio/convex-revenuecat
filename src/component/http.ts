@@ -70,7 +70,7 @@ async function validSignature(
   return await crypto.subtle.verify("HMAC", key, signature, signed);
 }
 
-export function customersToRead(event: Event): Set<string> {
+function customersToRead(event: Event): Set<string> {
   if (NO_ACCESS_CHANGE.has(event.type)) return new Set();
   const others = [event.original_app_user_id, ...(event.aliases ?? [])].filter(
     (id) => id && !isAnonymous(id),

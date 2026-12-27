@@ -33,7 +33,7 @@ export class RevenueCat {
     return ctx.runQuery(this.component.lib.hasEntitlement, args);
   }
 
-  /** The customer's active entitlements and all subscriptions, or null. */
+  /** Active entitlements and all subscriptions, or null if unknown. */
   getCustomer(ctx: QueryCtx, args: User): Promise<Customer | null> {
     return ctx.runQuery(this.component.lib.getCustomer, args);
   }

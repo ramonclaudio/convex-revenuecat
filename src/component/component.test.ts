@@ -407,6 +407,32 @@ describe("access", () => {
     expect(await has(t)).toBe(false);
   });
 
+  test("an unchanged customer isn't saved again, so live queries stay quiet", async () => {
+    const t = setup();
+    await subscribed(t);
+    type Syscall = (name: string, args: string) => unknown;
+    const { Convex } = globalThis as unknown as {
+      Convex: { asyncSyscall: unknown };
+    };
+    const real = Object.getOwnPropertyDescriptor(Convex, "asyncSyscall")!;
+    let saves = 0;
+    vi.spyOn(Convex, "asyncSyscall", "get").mockImplementation(() => {
+      const call = real.get!() as Syscall;
+      return (name: string, args: string) => {
+        if (name === "1.0/shallowMerge" && args.includes('"subscribers"'))
+          saves++;
+        return call(name, args);
+      };
+    });
+    await post(t, event("RENEWAL"));
+    await pass(t, 250);
+    expect(saves).toBe(0);
+    customers.set("ann", premium(NOW + 2 * HOUR));
+    await post(t, event("RENEWAL"));
+    await pass(t, 250);
+    expect(saves).toBe(1);
+  });
+
   test("ignores an answer older than the stored one", async () => {
     const t = setup();
     await subscribed(t);

@@ -19,6 +19,14 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2027, 0, 1);
+/** Picked at random, because no event type may decide who has access. */
+const TYPES = [
+  "RENEWAL",
+  "EXPIRATION",
+  "CANCELLATION",
+  "BILLING_ISSUE",
+  "SUBSCRIPTION_PAUSED",
+];
 const modules = import.meta.glob("./**/*.*s");
 const realTick = setImmediate;
 
@@ -197,14 +205,14 @@ async function start(pick: Pick) {
       ]);
       pay(user, Math.max(Date.now(), paidUntil.get(user) ?? 0) + length);
       say(`${user} buys ${length / SECOND}s`);
-      await send("RENEWAL", [user], { app_user_id: user });
+      await send(pick(TYPES), [user], { app_user_id: user });
     },
     async refund() {
       const user = pick(users);
       if (!paid(user)) return;
       paidUntil.set(user, Date.now());
       say(`${user} gets a refund`);
-      await send("CANCELLATION", [user], { app_user_id: user });
+      await send(pick(TYPES), [user], { app_user_id: user });
     },
     async transfer() {
       const from = pick(users);
