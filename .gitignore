@@ -1,33 +1,16 @@
-# Dependencies
 node_modules
-
-# Build output
 dist
-dist-ssr
-example/dist/
 .live
-*.tsbuildinfo
-
-# Environment
 .env
-.env.local
 *.local
-
-# IDE
 .DS_Store
 .idea
 .vscode
-
-# Logs
 *.log
-
-# npm pack output
 *.tgz
-
-# Local planning workspace
 plans/
 
-# Auto-generated Convex README
+# Written by Convex
 example/convex/README.md
 
 # Override global gitignore

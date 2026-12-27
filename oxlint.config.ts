@@ -16,5 +16,5 @@ export default defineConfig({
     "no-console": ["error", { allow: ["error"] }],
     "typescript/ban-ts-comment": "error",
   },
-  ignorePatterns: ["dist", "example/dist", "**/_generated"],
+  ignorePatterns: ["**/_generated"],
 });

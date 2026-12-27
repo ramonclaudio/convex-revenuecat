@@ -3,8 +3,5 @@
   "aiFiles": {
     "enabled": false
   },
-  "codegen": {
-    "legacyComponentApi": false
-  },
   "$schema": "./node_modules/convex/schemas/convex.schema.json"
 }

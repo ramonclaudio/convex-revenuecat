@@ -1,8 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "trailingComma": "all",
   "proseWrap": "always",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": ["dist/", "example/dist/", "example/convex/_generated/"]
+  "ignorePatterns": ["example/convex/_generated/"]
 }
