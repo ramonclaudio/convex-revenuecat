@@ -199,8 +199,8 @@ In a new project, run `npx convex dev` once before adding hooks, so that
   read, at least 250 ms later. RevenueCat's API can lag behind its webhooks, so
   the customer is read once or twice more in the next 30 seconds.
 - Access ends about a second after it expires, without a webhook.
-- If RevenueCat can't be reached, reads are retried and access lasts one hour
-  past its expiry.
+- If RevenueCat can't be reached, reads are retried and access lasts up to three
+  days past its expiry, as in RevenueCat's own SDKs.
 - Google Play renewals can show a short gap, so access continues for up to six
   hours while a renewal is expected.
 - Sandbox purchases give access too, as they do in RevenueCat. Check `isSandbox`

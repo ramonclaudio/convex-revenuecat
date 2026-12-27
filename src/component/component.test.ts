@@ -597,13 +597,13 @@ test("a read that got lost is found and done", async () => {
 });
 
 describe("when RevenueCat fails", () => {
-  test("access lasts one hour past its expiry", async () => {
+  test("access lasts three days past its expiry", async () => {
     const t = setup();
     await subscribed(t, premium(NOW + HOUR));
     customers.set("ann", { status: 500, body: {} });
-    for (let i = 0; i < 119; i++) await pass(t, 60_000);
+    for (let i = 0; i < 72; i++) await pass(t, HOUR);
     expect(await has(t)).toBe(true);
-    await pass(t, 61_000);
+    await pass(t, HOUR + 1_000);
     expect(await has(t)).toBe(false);
   });
 
@@ -711,6 +711,22 @@ describe("upgrade from 0.3", () => {
     await pass(t, 1_000);
     expect([await has(t), await has(t, "bob")]).toEqual([false, true]);
     expect(await rows()).toEqual(before);
+  });
+
+  test("access outlasts a wrong API key, even for someone who renews", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("entitlements", old("ann", { expiresAtMs: NOW + HOUR })),
+    );
+    customers.set("ann", { status: 401, body: {} });
+    await start(t);
+    await pass(t, 2 * HOUR);
+    expect(await has(t)).toBe(true);
+    customers.set("ann", premium(null));
+    await pass(t, 2 * HOUR);
+    expect(
+      (await t.query(api.lib.getCustomer, { appUserId: "ann" }))?.entitlements,
+    ).toEqual([{ id: "premium", expiresAt: null }]);
   });
 
   test("gives access back to someone 0.3 locked out by mistake", async () => {

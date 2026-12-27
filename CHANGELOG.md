@@ -48,6 +48,8 @@ it out from webhooks. See [Upgrading from 0.3](docs/upgrading.md).
   again, and data under their old anonymous ID is deleted with them.
 - Events whose metadata has names Convex doesn't allow, such as `é`, are no
   longer lost.
+- While RevenueCat can't be reached, people whose subscription is due to renew
+  keep their access for up to three days.
 
 ### Removed
 

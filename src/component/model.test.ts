@@ -330,8 +330,8 @@ async function start(pick: Pick) {
       }
       if (access && !next.length && !running)
         broken(`nothing will end ${user}'s access`);
-      if (row?.entitlements.some((e) => e.expiresAt! + HOUR + MINUTE < now))
-        broken(`${user} has access over an hour after it expired`);
+      if (row?.entitlements.some((e) => e.expiresAt! + 3 * DAY + MINUTE < now))
+        broken(`${user} has access over three days after it expired`);
       if (
         hadAccess.has(user) &&
         !access &&

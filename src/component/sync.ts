@@ -33,7 +33,7 @@ const HOUR = 60 * MINUTE;
 const EVENT_GAP = 250;
 const AFTER_EXPIRY = 1_000;
 const RECHECK = 7 * 24 * HOUR;
-const OUTAGE_GRACE = HOUR;
+const OUTAGE_GRACE = 72 * HOUR;
 /** RevenueCat's API can lag behind its webhooks, so it's read again after one. */
 const CHECKS = [5_000, 30_000];
 const NOT_FOUND_ATTEMPTS = 5;
@@ -231,16 +231,18 @@ export const fail = internalMutation({
         : NEVER
       : Math.max(waitMs, backoff) * (1 + Math.random() / 4);
     const now = Date.now();
-    const kept = (subscriber?.entitlements ?? []).filter(
+    const stored =
+      subscriber?.entitlements ?? (await legacyEntitlements(ctx, appUserId));
+    const kept = stored.filter(
       (e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE > now,
     );
     const cutoffs = kept.map((e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE);
     const dueAt = Math.min(now + wait, NEVER, ...cutoffs);
     await scheduleRead(ctx, appUserId, dueAt, { attempts });
-    if (subscriber)
+    if (subscriber || kept.length)
       await store(ctx, appUserId, {
         entitlements: kept,
-        subscriptions: subscriber.subscriptions,
+        subscriptions: subscriber?.subscriptions ?? [],
       });
     return null;
   },
