@@ -38,16 +38,22 @@ const EVENT_GAP = 250;
 const AFTER_EXPIRY = 1_000;
 const RECHECK = 7 * 24 * HOUR;
 const OUTAGE_GRACE = HOUR;
+/** RevenueCat's API can lag behind its webhooks, so it's read again after one. */
+const CHECKS = [5_000, 30_000];
 const NOT_FOUND_ATTEMPTS = 5;
 const MAX_NAMES = 1_024;
 
 export async function requestRead(
   ctx: MutationCtx,
   appUserId: string,
+  newsAt = Date.now(),
 ): Promise<void> {
   const row = await readOf(ctx, appUserId);
   if (row?.deleted && !isAnonymous(appUserId)) return;
-  await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), { attempts: 0 });
+  await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), {
+    attempts: 0,
+    newsAt: Math.max(newsAt, row?.newsAt ?? 0),
+  });
 }
 
 /** Deletes the customer. The mark stays, so a late webhook can't bring them back. */
@@ -106,21 +112,20 @@ async function store(
   ctx: MutationCtx,
   appUserId: string,
   next: Infer<typeof snapshot>,
-): Promise<void> {
+): Promise<boolean> {
   const row = await subscriberOf(ctx, appUserId);
   const before =
     row?.entitlements ?? (await legacyEntitlements(ctx, appUserId));
+  const changed =
+    compareValues(
+      { entitlements: before, subscriptions: row?.subscriptions ?? [] },
+      { entitlements: next.entitlements, subscriptions: next.subscriptions },
+    ) !== 0;
   if (!row) {
     await ctx.db.insert("subscribers", { appUserId, ...next });
     await deleteLegacyEntitlements(ctx, appUserId);
-  } else if (
-    compareValues(
-      { entitlements: before, subscriptions: row.subscriptions },
-      { entitlements: next.entitlements, subscriptions: next.subscriptions },
-    ) !== 0
-  )
-    await ctx.db.patch("subscribers", row._id, next);
-  if (!env.ON_ACCESS_CHANGE) return;
+  } else if (changed) await ctx.db.patch("subscribers", row._id, next);
+  if (!env.ON_ACCESS_CHANGE) return changed;
   const changes = [
     ...next.entitlements
       .filter((e) => !before.some((b) => b.id === e.id))
@@ -138,6 +143,7 @@ async function store(
         expiresAt,
       }),
     );
+  return changed;
 }
 
 export const save = internalMutation({
@@ -165,7 +171,8 @@ export const save = internalMutation({
     const people = await Promise.all(
       args.mergedInto.map((id) => readOf(ctx, id)),
     );
-    for (const appUserId of args.mergedInto) await requestRead(ctx, appUserId);
+    for (const appUserId of args.mergedInto)
+      await requestRead(ctx, appUserId, row.newsAt ?? 0);
     if (people.some((person) => person?.deleted)) {
       await forget(ctx, args.appUserId);
       return [];
@@ -181,12 +188,17 @@ export const save = internalMutation({
       : soonest > args.startedAt
         ? soonest
         : retryAt;
+    const next = withNames(args.snapshot, known);
+    const changed = await store(ctx, args.appUserId, next);
+    const checks = (changed ? CHECKS.slice(1) : CHECKS)
+      .map((delay) => (row.newsAt ?? 0) + delay)
+      .filter((at) => at > args.startedAt);
     const free = nextSlot(row, EVENT_GAP);
-    await scheduleRead(ctx, args.appUserId, Math.max(dueAt, free), {
+    const nextAt = Math.max(Math.min(dueAt, ...checks), free);
+    await scheduleRead(ctx, args.appUserId, nextAt, {
       readAt: Math.max(args.startedAt, lastRead(row)),
       attempts: 0,
     });
-    await store(ctx, args.appUserId, withNames(args.snapshot, known));
     return [];
   },
 });

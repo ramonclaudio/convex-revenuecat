@@ -68,6 +68,9 @@ async function start(pick: Pick) {
   let healthySince = 0;
   let checkedAt = NOW;
   let latency = pick([0, 200, 20 * SECOND]);
+  /** How far RevenueCat's API is behind its webhooks. */
+  const lag = pick([0, 3 * SECOND, 25 * SECOND]);
+  const paidOver = new Map<string, { at: number; until: number }[]>();
   let hookBroken = false;
   let nextReadDies = false;
   let reads = 0;
@@ -80,6 +83,13 @@ async function start(pick: Pick) {
     throw new Error(`${rule}\n  ${history.slice(-30).join("\n  ")}`);
   };
   const paid = (user: string) => (paidUntil.get(user) ?? 0) > Date.now();
+  function setPaid(user: string, until: number) {
+    paidUntil.set(user, until);
+    const log = paidOver.get(user) ?? [];
+    paidOver.set(user, [...log, { at: Date.now(), until }]);
+  }
+  const shown = (user: string) =>
+    paidOver.get(user)?.findLast(({ at }) => at + lag <= Date.now())?.until;
 
   vi.stubGlobal("fetch", async (url: URL) => {
     const path = url.pathname.split("/").map(decodeURIComponent);
@@ -87,8 +97,11 @@ async function start(pick: Pick) {
     const user = id.replace(ANONYMOUS, "");
     const answer = (status: number, body = {}, headers = {}) =>
       new Response(JSON.stringify(body), { status, headers });
-    const expires_at = paidUntil.get(user);
-    const items = paid(user) ? [{ entitlement_id: "entl1", expires_at }] : [];
+    const expires_at = shown(user);
+    const items =
+      (expires_at ?? 0) > Date.now()
+        ? [{ entitlement_id: "entl1", expires_at }]
+        : [];
     const status = outage;
     const lookup = list === "aliases" && id === user;
     if (list === "active_entitlements" || lookup) {
@@ -205,7 +218,7 @@ async function start(pick: Pick) {
     ]);
   function pay(user: string, until: number) {
     if (!paid(user)) subscribedSince.set(user, Date.now());
-    paidUntil.set(user, Math.max(until, paidUntil.get(user) ?? 0));
+    setPaid(user, Math.max(until, paidUntil.get(user) ?? 0));
   }
 
   const steps = {
@@ -225,7 +238,7 @@ async function start(pick: Pick) {
     async refund() {
       const user = pick(users);
       if (!paid(user)) return;
-      paidUntil.set(user, Date.now());
+      setPaid(user, Date.now());
       say(`${user} gets a refund`);
       await send(pick(TYPES), [user], named(user));
     },
@@ -238,7 +251,7 @@ async function start(pick: Pick) {
       const to = pick(users.filter((user) => user !== from));
       if (!to || !paid(from)) return;
       pay(to, paidUntil.get(from)!);
-      paidUntil.set(from, Date.now());
+      setPaid(from, Date.now());
       await send("TRANSFER", [from, to], {
         transferred_from: [pick([from, old(from)])],
         transferred_to: [to],
@@ -325,7 +338,8 @@ async function start(pick: Pick) {
         !deleted.has(user) &&
         healthySince < checkedAt &&
         paid(user) &&
-        subscribedSince.get(user)! < checkedAt
+        subscribedSince.get(user)! < checkedAt &&
+        paidOver.get(user)!.at(-1)!.at + lag < checkedAt
       )
         broken(`${user} lost access while subscribed`);
       const calmSince = Math.max(

@@ -350,6 +350,7 @@ describe("access", () => {
   test("is checked again every week", async () => {
     const t = setup();
     await subscribed(t, premium(null));
+    await pass(t, 30_000);
     customers.set("ann", none);
     await pass(t, 7 * DAY - 1_000);
     expect(await has(t)).toBe(true);
@@ -386,6 +387,43 @@ describe("access", () => {
       entitlements: [],
       subscriptions: [expect.objectContaining({ status: "paused" })],
     });
+  });
+
+  test.each([
+    ["a purchase", none, premium()],
+    ["a refund", premium(null), none],
+  ])("finds %s that RevenueCat's API shows late", async (_, before, after) => {
+    const anonymous = "$RCAnonymousID:1";
+    customers.set(anonymous, none);
+    aliases.set(anonymous, ["ann"]);
+    for (const lag of [2_000, 20_000]) {
+      const t = setup();
+      customers.set("ann", before);
+      await post(t, event("RENEWAL"));
+      await t.mutation(api.lib.refresh, { appUserId: anonymous });
+      await pass(t, lag);
+      expect(await has(t)).toBe(before !== none);
+      customers.set("ann", after);
+      await pass(t, 30_000);
+      expect(await has(t)).toBe(after !== none);
+    }
+  });
+
+  test("a webhook costs two reads, or three if nothing changed", async () => {
+    const t = setup();
+    await subscribed(t);
+    await pass(t, DAY);
+    expect(readsOf("ann")).toHaveLength(2);
+    await post(t, event("RENEWAL"));
+    await pass(t, DAY);
+    expect(readsOf("ann")).toHaveLength(5);
+
+    const anonymous = "$RCAnonymousID:1";
+    customers.set(anonymous, premium());
+    aliases.set(anonymous, ["ann"]);
+    await post(t, event("RENEWAL", { app_user_id: anonymous }));
+    await pass(t, DAY);
+    expect(readsOf("ann")).toHaveLength(8);
   });
 
   test("a webhook that arrives during a read gets a read of its own", async () => {
@@ -766,13 +804,14 @@ describe("RevenueCat's own rules", () => {
     await t.mutation(api.lib.refresh, { appUserId: "ann" });
     await pass(t, 10_000);
     expect(await has(t)).toBe(true);
+    await pass(t, 60_000);
 
     customers.set(newer, premium()).set("ann", none);
     await post(t, event("INITIAL_PURCHASE", { app_user_id: newer }));
     await pass(t, 0);
     aliases.set(anonymous, ["ann", anonymous, newer]);
     await post(t, event("TRANSFER", { transferred_from: [anonymous] }));
-    await pass(t, 10_000);
+    await pass(t, 4_000);
     expect([await has(t), await has(t, newer)]).toEqual([false, true]);
   });
 

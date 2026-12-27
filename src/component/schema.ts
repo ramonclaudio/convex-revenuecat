@@ -42,6 +42,7 @@ export default defineSchema({
     dueAt: v.number(),
     readAt: v.number(),
     attempts: v.number(),
+    newsAt: v.optional(v.number()),
     jobId: v.optional(v.id("_scheduled_functions")),
     deleted: v.optional(v.boolean()),
   })

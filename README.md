@@ -193,7 +193,8 @@ In a new project, run `npx convex dev` once before adding hooks, so that
   RevenueCat and save the answer. The event itself never decides access, so
   late, repeated or reordered events can't break it.
 - A webhook is read at once. More events for the same customer share the next
-  read, at least 250 ms later.
+  read, at least 250 ms later. RevenueCat's API can lag behind its webhooks, so
+  the customer is read once or twice more in the next 30 seconds.
 - Access ends about a second after it expires, without a webhook.
 - If RevenueCat can't be reached, reads are retried and access lasts one hour
   past its expiry.
