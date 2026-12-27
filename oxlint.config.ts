@@ -1,15 +1,7 @@
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
-  plugins: [
-    "eslint",
-    "typescript",
-    "unicorn",
-    "oxc",
-    "import",
-    "promise",
-    "react",
-  ],
+  plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
   categories: { correctness: "error" },
   options: { typeAware: true },
   rules: {

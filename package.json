@@ -41,15 +41,14 @@
     "predev": "convex init && npm run build:codegen",
     "build": "tsc -p tsconfig.build.json",
     "build:codegen": "convex codegen --component-dir ./src/component && npm run build",
-    "typecheck": "tsc --noEmit && tsc -p example/tsconfig.app.json && tsc -p example/convex",
+    "typecheck": "tsc --noEmit && tsc -p example/convex",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "test:live": "npm run build && node --test example/live.mjs",
     "validate": "npm run format:check && npm test && npm run lint && npm run typecheck",
-    "check:pr": "node .github/check-pr.mjs",
-    "example": "vite example"
+    "check:pr": "node .github/check-pr.mjs"
   },
   "files": [
     "dist",
@@ -86,20 +85,13 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
-    "@revenuecat/purchases-js": "^1.84.2",
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.4.0",
     "convex": "1.52.0",
     "convex-test": "0.0.76",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "typescript": "7.1.2",
-    "vite": "^8.4.6",
     "vitest": "5.1.2"
   },
   "types": "./dist/client/index.d.ts"

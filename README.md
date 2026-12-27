@@ -234,7 +234,7 @@ await component.setCustomer(t, "user1", {
 ## More
 
 - [Upgrading from 0.3](docs/upgrading.md)
-- [Example app](example/README.md)
+- [Example backend](example/convex/revenuecat.ts)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Reporting a vulnerability](SECURITY.md)

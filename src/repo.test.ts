@@ -8,7 +8,7 @@ const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], {
   encoding: "utf8",
 })
   .split("\n")
-  .filter((path) => /\.(tsx?|mjs|md|yml|html|css)$/.test(path))
+  .filter((path) => /\.(ts|mjs|md|yml)$/.test(path))
   .filter((path) => path !== "src/repo.test.ts" && !/_generated/.test(path))
   .filter((path) => existsSync(path))
   .map((path) => ({ path, text: readFileSync(path, "utf8") }));
