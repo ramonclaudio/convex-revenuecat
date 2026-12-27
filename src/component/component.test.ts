@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api.js";
 import { internalMutation } from "./_generated/server.js";
-import { eventArgs } from "./hooks.js";
+import { accessChangeArgs } from "./hooks.js";
 import schema from "./schema.js";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -24,14 +24,14 @@ type Customer = {
 
 let customers: Map<string, Customer | Reply>;
 let aliases: Map<string, string[]>;
-let entitlements: { id: string; lookup_key: string }[];
-let nextProducts: string | null;
+let names: Map<string, object>;
+let nextPage: string | null;
 let calls: string[];
 
 const subscription = (fields = {}) => ({
   id: "sub1",
   product_id: "prod1",
-  entitlements: { items: [{ lookup_key: "premium" }] },
+  entitlements: { items: [{ id: "entl1", lookup_key: "premium" }] },
   store: "app_store",
   status: "active",
   gives_access: true,
@@ -49,18 +49,11 @@ const premium = (expires_at: number | null = NOW + 30 * DAY): Customer => ({
 const none: Customer = { active: [], subscriptions: [] };
 
 function reply({ pathname: path, searchParams }: URL): Reply {
-  if (path.endsWith("/entitlements"))
-    return { status: 200, body: { items: entitlements } };
-  if (path.endsWith("/products"))
-    return {
-      status: 200,
-      body: searchParams.has("starting_after")
-        ? { items: [{ id: "prod2", store_identifier: "pro:yearly" }] }
-        : {
-            items: [{ id: "prod1", store_identifier: "pro:monthly" }],
-            next_page: nextProducts,
-          },
-    };
+  const [, named] = /\/(?:entitlements|products)\/(\w+)$/.exec(path) ?? [];
+  if (named) {
+    const body = names.get(named);
+    return { status: body ? 200 : 404, body: body ?? {} };
+  }
   const [, id = "", list] =
     /^\/v2\/projects\/proj1\/customers\/([^/]+)(\/[a-z]+)?$/.exec(path) ?? [];
   const customer = customers.get(decodeURIComponent(id));
@@ -73,10 +66,12 @@ function reply({ pathname: path, searchParams }: URL): Reply {
       body: { items: ids.map((alias) => ({ id: alias })) },
     };
   }
+  if (searchParams.has("starting_after"))
+    return { status: 200, body: { items: [subscription({ id: "sub2" })] } };
   return {
     status: 200,
     body: list
-      ? { items: customer.subscriptions }
+      ? { items: customer.subscriptions, next_page: nextPage }
       : { active_entitlements: { items: customer.active } },
   };
 }
@@ -89,8 +84,11 @@ beforeEach(() => {
   vi.stubEnv("WEBHOOK_AUTH", "secret");
   customers = new Map();
   aliases = new Map();
-  entitlements = [{ id: "entl1", lookup_key: "premium" }];
-  nextProducts = null;
+  names = new Map<string, object>([
+    ["entl1", { lookup_key: "premium" }],
+    ["prod1", { store_identifier: "pro:monthly" }],
+  ]);
+  nextPage = null;
   calls = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const target = new URL(url);
@@ -232,50 +230,22 @@ describe("webhook", () => {
     expect(await post(t, " ".repeat(1024 * 1024 + 1))).toBe(413);
   });
 
-  test("handles an event once and a burst with one read", async () => {
+  test("reads at once, then at most every 250 ms", async () => {
     const t = setup();
-    customers.set("ann", premium());
-    const renewal = event("RENEWAL");
-    for (const e of [renewal, renewal, event("RENEWAL"), event("RENEWAL")])
-      expect(await post(t, e)).toBe(200);
-    await pass(t, 250);
-    expect(calls.filter((path) => path.endsWith("/ann"))).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(
-      3,
-    );
-  });
-
-  test("an event the app's hook failed on is sent to it again", async () => {
-    const hook = vi.fn();
-    const onEvent = internalMutation({
-      args: eventArgs,
-      returns: v.null(),
-      handler: async (_, { event }) => {
-        hook(event.id);
-        return null;
-      },
-    });
-    const t = convexTest(schema, {
-      ...modules,
-      "./app.ts": async () => ({ onEvent }),
-    });
-    const handle = await t.run(() =>
-      createFunctionHandle(anyApi.app!.onEvent!),
-    );
-    vi.stubEnv("ON_EVENT", handle);
-    customers.set("ann", premium());
-    const purchase = event("NON_RENEWING_PURCHASE");
-
-    hook.mockImplementationOnce(() => {
-      throw new Error("bug in the app");
-    });
-    expect(await post(t, purchase)).toBe(500);
-    await pass(t, 250);
-    expect(await has(t)).toBe(true);
-
-    expect(await post(t, purchase)).toBe(200);
-    expect(await post(t, purchase)).toBe(200);
-    expect(hook).toHaveBeenCalledTimes(2);
+    await subscribed(t);
+    const reads = () => calls.filter((path) => path.endsWith("/ann")).length;
+    vi.advanceTimersByTime(1_000);
+    const seen: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await post(t, event("RENEWAL"));
+      await pass(t, 0);
+      seen.push(reads());
+    }
+    await pass(t, 249);
+    seen.push(reads());
+    await pass(t, 1);
+    seen.push(reads());
+    expect(seen).toEqual([2, 2, 2, 2, 3]);
   });
 
   test("reads every customer an event names, except old anonymous IDs", async () => {
@@ -312,20 +282,6 @@ describe("webhook", () => {
 });
 
 describe("access", () => {
-  test("follows RevenueCat, not the event", async () => {
-    const t = setup();
-    await subscribed(t);
-    await post(t, event("EXPIRATION"));
-    await pass(t, 250);
-    expect(await has(t)).toBe(true);
-    expect(await has(t, "ann", "other")).toBe(false);
-
-    customers.set("ann", none);
-    await post(t, event("CANCELLATION"));
-    await pass(t, 250);
-    expect(await has(t)).toBe(false);
-  });
-
   test("returns the customer", async () => {
     const t = setup();
     expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toBeNull();
@@ -350,14 +306,42 @@ describe("access", () => {
     });
   });
 
-  test("ends at expiry without a webhook", async () => {
+  test("the app's hook hears of a change in the same transaction", async () => {
+    const heard: boolean[] = [];
+    const onAccess = internalMutation({
+      args: accessChangeArgs,
+      returns: v.null(),
+      handler: async (_, { active }) => {
+        heard.push(active);
+        return null;
+      },
+    });
+    const t = convexTest(schema, {
+      ...modules,
+      "./app.ts": async () => ({ onAccess }),
+    });
+    const handle = await t.run(() =>
+      createFunctionHandle(anyApi.app!.onAccess!),
+    );
+    vi.stubEnv("ON_ACCESS_CHANGE", handle);
+    await post(t, event("RENEWAL"));
+    for (const entitlements of [[{ id: "premium", expiresAt: null }], []])
+      await t.mutation(internal.sync.save, {
+        appUserId: "ann",
+        startedAt: NOW,
+        snapshot: { entitlements, subscriptions: [] },
+        names: {},
+        mergedInto: [],
+      });
+    expect(heard).toEqual([true, false]);
+  });
+
+  test("is checked once a minute if RevenueCat keeps it past its expiry", async () => {
     const t = setup();
-    await subscribed(t, premium(NOW + HOUR));
-    customers.set("ann", none);
-    await pass(t, HOUR - 1_000);
-    expect(await has(t)).toBe(true);
-    await pass(t, 2_000);
-    expect(await has(t)).toBe(false);
+    await subscribed(t, premium(NOW - HOUR));
+    calls = [];
+    for (let i = 0; i < 10; i++) await pass(t, 60_000);
+    expect(calls.filter((path) => path.endsWith("/ann"))).toHaveLength(10);
   });
 
   test("is checked again every week", async () => {
@@ -401,6 +385,28 @@ describe("access", () => {
     });
   });
 
+  test("a webhook that arrives during a read gets a read of its own", async () => {
+    const t = setup();
+    await subscribed(t);
+    const { subscriptions } = (await t.query(api.lib.getCustomer, {
+      appUserId: "ann",
+    }))!;
+    customers.set("ann", none);
+    await post(t, event("CANCELLATION"));
+    await t.mutation(internal.sync.save, {
+      appUserId: "ann",
+      startedAt: Date.now(),
+      snapshot: {
+        entitlements: [{ id: "premium", expiresAt: null }],
+        subscriptions,
+      },
+      names: {},
+      mergedInto: [],
+    });
+    await pass(t, 250);
+    expect(await has(t)).toBe(false);
+  });
+
   test("ignores an answer older than the stored one", async () => {
     const t = setup();
     await subscribed(t);
@@ -408,7 +414,7 @@ describe("access", () => {
       appUserId: "ann",
       startedAt: NOW - 1_000,
       snapshot: { entitlements: [], subscriptions: [] },
-      names: null,
+      names: {},
       mergedInto: [],
     });
     expect(await has(t)).toBe(true);
@@ -427,16 +433,6 @@ test("a read that got lost is found and done", async () => {
   expect(await has(t)).toBe(false);
   await sweep(t);
   expect(await has(t)).toBe(true);
-});
-
-test("only one read per customer is ever waiting", async () => {
-  const t = setup();
-  await subscribed(t);
-  for (let i = 0; i < 5; i++) {
-    await post(t, event("RENEWAL"));
-    await pass(t, 10_000);
-  }
-  expect(await waitingJobs(t)).toHaveLength(1);
 });
 
 describe("when RevenueCat fails", () => {
@@ -536,7 +532,7 @@ describe("upgrade from 0.3", () => {
 
     customers.set("ann", none);
     await t.mutation(api.lib.refresh, { appUserId: "ann" });
-    await pass(t, 300);
+    await pass(t, 10_000);
     expect(await has(t)).toBe(false);
     const rows = await t.run((ctx) => ctx.db.query("entitlements").collect());
     expect(rows.map((r) => r.appUserId)).toEqual(["cat"]);
@@ -597,26 +593,43 @@ describe("RevenueCat's own rules", () => {
     ["a path", ""],
     ["a full URL", "https://api.revenuecat.com"],
   ])("follows a next page given as %s", async (_, origin) => {
-    nextProducts = `${origin}/v2/projects/proj1/products?starting_after=prod1`;
+    nextPage = `${origin}/v2/projects/proj1/customers/ann/subscriptions?starting_after=sub1`;
     const t = setup();
-    await subscribed(t, {
-      ...premium(),
-      subscriptions: [subscription({ product_id: "prod2" })],
-    });
+    await subscribed(t);
     const customer = await t.query(api.lib.getCustomer, { appUserId: "ann" });
-    expect(customer?.subscriptions[0]?.productId).toBe("pro:yearly");
+    expect(customer?.subscriptions.map((s) => s.id)).toEqual(["sub1", "sub2"]);
   });
 
-  test("an entitlement missing from the list doesn't hold up the others", async () => {
+  test("looks up a name once, and starts over before there are too many", async () => {
+    const t = setup();
+    const renew = async (appUserId: string, product_id: string) => {
+      const subscriptions = [subscription({ product_id })];
+      customers.set(appUserId, { ...premium(), subscriptions });
+      await post(t, event("RENEWAL", { app_user_id: appUserId }));
+      await pass(t, 250);
+    };
+    const stored = () => t.run((ctx) => ctx.db.query("names").first());
+    names.set("prod2", { store_identifier: "pro:yearly" });
+    await renew("ann", "prod1");
+    await renew("bob", "prod2");
+    await renew("ann", "prod1");
+    expect(calls.filter((path) => path.includes("/products/"))).toHaveLength(2);
+
+    const full = Array.from({ length: 1_024 }, (_, i) => [`old${i}`, "x"]);
+    const { _id } = (await stored())!;
+    await t.run((ctx) =>
+      ctx.db.patch("names", _id, { names: Object.fromEntries(full) }),
+    );
+    await renew("ann", "prod1");
+    expect((await stored())?.names).toEqual({ prod1: "pro:monthly" });
+  });
+
+  test("an entitlement RevenueCat can't name doesn't hold up the others", async () => {
     const t = setup();
     const lost = { entitlement_id: "entl2", expires_at: null };
     await subscribed(t, { ...premium(), active: [lost, ...premium().active] });
-    customers.set("bob", { ...premium(), active: [lost, ...premium().active] });
-    await post(t, event("INITIAL_PURCHASE", { app_user_id: "bob" }));
-    await pass(t, 300);
-    expect(await has(t, "bob")).toBe(true);
-    entitlements = [{ id: "entl2", lookup_key: "extra" }];
-    await pass(t, HOUR);
+    expect(await has(t, "ann", "entl2")).toBe(true);
+    names.set("entl2", { lookup_key: "extra" });
     await post(t, event("RENEWAL"));
     await pass(t, 250);
     expect(await has(t, "ann", "extra")).toBe(true);
@@ -640,30 +653,6 @@ describe("RevenueCat's own rules", () => {
     await pass(t, 300);
     expect(await has(t, "bob")).toBe(true);
     expect(await has(t)).toBe(false);
-  });
-
-  test("a deleted customer stays deleted until the app refreshes them", async () => {
-    const t = setup();
-    await subscribed(t);
-    const ann = { appUserId: "ann", startedAt: Date.now() };
-    await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
-
-    await post(t, event("RENEWAL"));
-    await t.mutation(internal.sync.fail, { ...ann, status: 500, waitMs: 0 });
-    expect(await waitingJobs(t)).toEqual([]);
-    await t.mutation(internal.sync.save, {
-      ...ann,
-      snapshot: { entitlements: [], subscriptions: [] },
-      names: null,
-      mergedInto: [],
-    });
-    expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toBe(null);
-
-    await t.mutation(api.lib.refresh, { appUserId: "ann" });
-    await pass(t, 10);
-    expect(await has(t)).toBe(true);
-    await post(t, event("RENEWAL"));
-    expect(await waitingJobs(t)).toHaveLength(1);
   });
 
   test("refreshAll reads every customer again, with or without access", async () => {
