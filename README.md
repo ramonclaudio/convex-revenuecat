@@ -65,8 +65,8 @@ npx convex env set REVENUECAT_PROJECT_ID "proj..."
 npx convex env set REVENUECAT_WEBHOOK_AUTH "$(openssl rand -base64 32)"
 ```
 
-**4. Add the webhook.** In RevenueCat, go to Integrations → Webhooks, which
-needs their Pro plan. The URL is
+**4. Add the webhook.** In RevenueCat, go to Integrations → Webhooks. They are a
+Pro feature, free up to $2,500 of monthly tracked revenue. The URL is
 `https://<your-deployment>.convex.site/webhooks/revenuecat` and the
 authorization header is the value of `REVENUECAT_WEBHOOK_AUTH`.
 
