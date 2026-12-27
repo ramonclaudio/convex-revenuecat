@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api.js";
 import { env, httpAction, internalMutation } from "./_generated/server.js";
 import { requestRead } from "./sync.js";
-import { isAnonymous } from "./tables.js";
+import { isAnonymous, succeeded } from "./tables.js";
 
 type Event = {
   id: string;
@@ -29,33 +29,17 @@ const SIGNATURE_TOLERANCE_S = 300;
 const MAX_BODY_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
-const hmac = (secret: string) =>
-  crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"],
-  );
-
 const withoutBearer = (header: string) =>
   header.replace(/^\s*bearer\s/i, "").trim();
 
-async function sameSecret(actual: string, expected: string): Promise<boolean> {
-  if (!expected) return false;
-  const key = await hmac(expected);
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(expected),
-  );
-  return await crypto.subtle.verify(
-    "HMAC",
-    key,
-    signature,
-    encoder.encode(actual),
-  );
-}
+const digest = async (text: string) =>
+  new Uint8Array(
+    await crypto.subtle.digest("SHA-256", encoder.encode(text)),
+  ).join();
+
+/** Compares hashes, so the time taken says nothing about the password. */
+const sameSecret = async (actual: string, expected: string) =>
+  !!expected && (await digest(actual)) === (await digest(expected));
 
 async function validSignature(
   header: string,
@@ -76,12 +60,14 @@ async function validSignature(
   const signature = Uint8Array.from(v1.match(/../g) ?? [], (hex) =>
     Number.parseInt(hex, 16),
   );
-  return await crypto.subtle.verify(
-    "HMAC",
-    await hmac(secret),
-    signature,
-    signed,
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
   );
+  return await crypto.subtle.verify("HMAC", key, signature, signed);
 }
 
 export function customersToRead(event: Event): Set<string> {
@@ -110,12 +96,11 @@ export const receive = internalMutation({
     if (seen) return true;
     for (const appUserId of customersToRead(event))
       await requestRead(ctx, appUserId);
-    try {
-      if (env.ON_EVENT) await ctx.runMutation(env.ON_EVENT, { event });
-    } catch (error) {
-      console.error(`[revenuecat] ON_EVENT failed: ${String(error)}`);
+    if (
+      env.ON_EVENT &&
+      !(await succeeded(ctx.runMutation(env.ON_EVENT, { event })))
+    )
       return false;
-    }
     await ctx.db.insert("events", { eventId: event.id, type: event.type });
     return true;
   },

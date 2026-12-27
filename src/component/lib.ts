@@ -2,9 +2,15 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server.js";
 import { deleteLegacy, legacyEntitlements } from "./legacy.js";
 import { snapshot } from "./schema.js";
-import { readOf, scheduleRead, stopReading, subscriberOf } from "./tables.js";
+import {
+  nextSlot,
+  readOf,
+  scheduleRead,
+  stopReading,
+  subscriberOf,
+} from "./tables.js";
 
-const REFRESH_EVERY = 10_000;
+const REFRESH_GAP = 10_000;
 
 export const hasEntitlement = query({
   args: { appUserId: v.string(), entitlementId: v.string() },
@@ -36,12 +42,8 @@ export const refresh = mutation({
   args: { appUserId: v.string() },
   returns: v.null(),
   handler: async (ctx, { appUserId }) => {
-    const refreshedAt = (await readOf(ctx, appUserId))?.refreshedAt ?? 0;
-    const now = Date.now();
-    if (refreshedAt > now) return null;
-    const dueAt = Math.max(now, refreshedAt + REFRESH_EVERY);
+    const dueAt = nextSlot(await readOf(ctx, appUserId), REFRESH_GAP);
     await scheduleRead(ctx, appUserId, dueAt, {
-      refreshedAt: dueAt,
       attempts: 0,
       deleted: undefined,
     });

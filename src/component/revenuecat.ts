@@ -1,8 +1,8 @@
 import type { Infer } from "convex/values";
-import type { names, snapshot } from "./schema.js";
+import type { snapshot } from "./schema.js";
 import { isAnonymous } from "./tables.js";
 
-type Names = Infer<typeof names>;
+type Names = Record<string, string>;
 type Snapshot = Infer<typeof snapshot>;
 type Page<T> = { items: T[]; next_page?: string | null };
 type Credentials = { API_KEY: string; PROJECT_ID: string };
@@ -16,7 +16,7 @@ type ApiCustomer = {
 type ApiSubscription = {
   id: string;
   product_id: string | null;
-  entitlements: Page<{ lookup_key: string }>;
+  entitlements: Page<{ id: string; lookup_key: string }>;
   store: string;
   status: string;
   gives_access: boolean;
@@ -28,9 +28,7 @@ type ApiSubscription = {
 };
 
 const API = "https://api.revenuecat.com";
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const PLAY_RENEWAL_GAP = 6 * HOUR;
+const PLAY_RENEWAL_GAP = 6 * 3_600_000;
 const RENEWS = new Set([
   "will_renew",
   "will_change_product",
@@ -77,62 +75,34 @@ async function all<T>(env: Credentials, first: Page<T> | string): Promise<T[]> {
   return items;
 }
 
-const nameLookup = (names: Names | null) =>
-  new Map(
-    [...(names?.entitlements ?? []), ...(names?.products ?? [])].map((n) => [
-      n.id,
-      n.name,
-    ]),
-  );
-
-/**
- * RevenueCat's customers carry internal IDs, so this maps them to the names
- * apps use. An ID that isn't in RevenueCat's lists keeps itself as its name and
- * is looked up again after an hour, so it can't hold up the customer.
- */
-async function namesFor(
+/** The name apps use for an ID, or null if RevenueCat no longer has it. */
+async function nameOf(
   env: Credentials,
   project: string,
-  used: Record<"entitlements" | "products", string[]>,
-  cached: Names | null,
-): Promise<Names | null> {
-  const loadedAt = Date.now();
-  const age = loadedAt - (cached?.loadedAt ?? 0);
-  const nameOf = nameLookup(cached);
-  const current = [...used.entitlements, ...used.products].every((id) => {
-    const name = nameOf.get(id);
-    return age < (name === undefined ? MINUTE : name === id ? HOUR : Infinity);
-  });
-  if (current) return cached;
-  const list = async (kind: keyof typeof used, field: string) => {
-    const listed = await all<{ id: string } & Record<string, string>>(
+  kind: "entitlements" | "products",
+  id: string,
+): Promise<string | null> {
+  try {
+    const item = await get<{ lookup_key?: string; store_identifier?: string }>(
       env,
-      `${project}/${kind}?limit=100`,
+      `${project}/${kind}/${encodeURIComponent(id)}`,
     );
-    const known = new Map([
-      ...used[kind].map((id) => [id, id] as const),
-      ...(cached?.[kind] ?? []).map((n) => [n.id, n.name] as const),
-      ...listed.map((item) => [item.id, item[field]!] as const),
-    ]);
-    for (const id of used[kind])
-      if (known.get(id) === id)
-        console.error(`[revenuecat] ${id} is not in RevenueCat's ${kind}`);
-    return [...known].map(([id, name]) => ({ id, name }));
-  };
-  const [entitlements, products] = await Promise.all([
-    list("entitlements", "lookup_key"),
-    list("products", "store_identifier"),
-  ]);
-  return { entitlements, products, loadedAt };
+    return item.lookup_key ?? item.store_identifier ?? null;
+  } catch (error) {
+    if (!(error instanceof RevenueCatError) || error.status !== 404)
+      throw error;
+    console.error(`[revenuecat] ${id} is not in RevenueCat's ${kind}`);
+    return null;
+  }
 }
 
 export async function readCustomer(
   env: Credentials,
   appUserId: string,
-  cached: Names | null,
+  known: Names,
 ): Promise<{
   snapshot: Snapshot;
-  names: Names | null;
+  names: Names;
   mergedInto: string[];
 }> {
   const now = Date.now();
@@ -149,24 +119,34 @@ export async function readCustomer(
     throw new RevenueCatError(502, 0, "RevenueCat sent no entitlements");
   const active = await all(env, customer.active_entitlements);
 
-  const used = {
-    entitlements: active.map((a) => a.entitlement_id),
-    products: subscriptions.flatMap((s) => s.product_id ?? []),
-  };
-  const names = await namesFor(env, project, used, cached);
-  const nameOf = nameLookup(names);
+  const listed = subscriptions.flatMap((s) => s.entitlements.items);
+  const names = { ...known };
+  for (const { id, lookup_key } of listed) names[id] = lookup_key;
+  const learned: Names = {};
+  const learn = (kind: "entitlements" | "products", ids: string[]) =>
+    [...new Set(ids)]
+      .filter((id) => !names[id])
+      .map(async (id) => {
+        const name = await nameOf(env, project, kind, id);
+        if (name) names[id] = learned[id] = name;
+      });
+  await Promise.all([
+    ...learn(
+      "entitlements",
+      active.map((a) => a.entitlement_id),
+    ),
+    ...learn(
+      "products",
+      subscriptions.flatMap((s) => s.product_id ?? []),
+    ),
+  ]);
 
-  const entitlements = new Map<string, number | null>();
-  for (const { entitlement_id, expires_at } of active) {
-    const name = nameOf.get(entitlement_id);
-    if (name === undefined)
-      throw new RevenueCatError(
-        502,
-        MINUTE,
-        `Unknown RevenueCat entitlement ${entitlement_id}`,
-      );
-    entitlements.set(name, expires_at);
-  }
+  const entitlements = new Map(
+    active.map((a) => [
+      names[a.entitlement_id] ?? a.entitlement_id,
+      a.expires_at,
+    ]),
+  );
   for (const s of subscriptions) {
     const gapEndsAt = (s.current_period_ends_at ?? 0) + PLAY_RENEWAL_GAP;
     if (
@@ -182,7 +162,7 @@ export async function readCustomer(
   }
 
   return {
-    names: names === cached ? null : names,
+    names: learned,
     mergedInto: aliases.map((a) => a.id).filter((id) => !isAnonymous(id)),
     snapshot: {
       entitlements: [...entitlements].map(([id, expiresAt]) => ({
@@ -191,7 +171,7 @@ export async function readCustomer(
       })),
       subscriptions: subscriptions.map((s) => ({
         id: s.id,
-        productId: (s.product_id && nameOf.get(s.product_id)) ?? s.product_id,
+        productId: (s.product_id && names[s.product_id]) ?? s.product_id,
         entitlementIds: s.entitlements.items.map((e) => e.lookup_key),
         store: s.store,
         status: s.status,

@@ -27,11 +27,8 @@ export const snapshot = v.object({
   subscriptions: v.array(subscription),
 });
 
-export const names = v.object({
-  entitlements: v.array(v.object({ id: v.string(), name: v.string() })),
-  products: v.array(v.object({ id: v.string(), name: v.string() })),
-  loadedAt: v.number(),
-});
+/** RevenueCat's internal IDs and the names apps use for them. */
+export const names = v.record(v.string(), v.string());
 
 const legacy = defineTable(v.any()).index("by_app_user", ["appUserId"]);
 
@@ -44,7 +41,6 @@ export default defineSchema({
     appUserId: v.string(),
     dueAt: v.number(),
     readAt: v.number(),
-    refreshedAt: v.number(),
     attempts: v.number(),
     jobId: v.optional(v.id("_scheduled_functions")),
     deleted: v.optional(v.boolean()),
@@ -55,7 +51,7 @@ export default defineSchema({
     "by_event_id",
     ["eventId"],
   ),
-  names: defineTable(names),
+  names: defineTable({ names }),
   customers: legacy,
   subscriptions: legacy,
   entitlements: legacy,

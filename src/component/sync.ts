@@ -11,27 +11,32 @@ import { deleteLegacyEntitlements, legacyEntitlements } from "./legacy.js";
 import { readCustomer, RevenueCatError } from "./revenuecat.js";
 import { names, snapshot } from "./schema.js";
 import {
+  lastRead,
   NEVER,
+  nextSlot,
   readOf,
   scheduleRead,
   SPACING,
   subscriberOf,
+  succeeded,
 } from "./tables.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DEBOUNCE = 250;
+const EVENT_GAP = 250;
 const AFTER_EXPIRY = 1_000;
 const RECHECK = 7 * 24 * HOUR;
 const OUTAGE_GRACE = HOUR;
 const NOT_FOUND_ATTEMPTS = 5;
+const MAX_NAMES = 1_024;
 
 export async function requestRead(
   ctx: MutationCtx,
   appUserId: string,
 ): Promise<void> {
-  if ((await readOf(ctx, appUserId))?.deleted) return;
-  await scheduleRead(ctx, appUserId, Date.now() + DEBOUNCE, { attempts: 0 });
+  const row = await readOf(ctx, appUserId);
+  if (row?.deleted) return;
+  await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), { attempts: 0 });
 }
 
 export const read = internalAction({
@@ -55,7 +60,6 @@ export const read = internalAction({
       );
       await ctx.runMutation(internal.sync.fail, {
         appUserId,
-        startedAt,
         status,
         waitMs,
       });
@@ -92,12 +96,14 @@ async function store(
       .map((b) => ({ ...b, active: false })),
   ];
   for (const { id: entitlementId, active, expiresAt } of changes)
-    await ctx.scheduler.runAfter(0, env.ON_ACCESS_CHANGE, {
-      appUserId,
-      entitlementId,
-      active,
-      expiresAt,
-    });
+    await succeeded(
+      ctx.runMutation(env.ON_ACCESS_CHANGE, {
+        appUserId,
+        entitlementId,
+        active,
+        expiresAt,
+      }),
+    );
 }
 
 export const save = internalMutation({
@@ -105,15 +111,17 @@ export const save = internalMutation({
     appUserId: v.string(),
     startedAt: v.number(),
     snapshot,
-    names: v.union(names, v.null()),
+    names,
     mergedInto: v.array(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (args.names) {
+    if (Object.keys(args.names).length) {
       const old = await ctx.db.query("names").first();
-      if (old) await ctx.db.replace("names", old._id, args.names);
-      else await ctx.db.insert("names", args.names);
+      if (old) await ctx.db.delete("names", old._id);
+      const both = { ...old?.names, ...args.names };
+      const fits = Object.keys(both).length <= MAX_NAMES;
+      await ctx.db.insert("names", { names: fits ? both : args.names });
     }
     const row = await readOf(ctx, args.appUserId);
     if (!row || row.deleted || row.readAt > args.startedAt) return null;
@@ -129,7 +137,7 @@ export const save = internalMutation({
         ? soonest
         : retryAt;
     await scheduleRead(ctx, args.appUserId, dueAt, {
-      readAt: args.startedAt,
+      readAt: Math.max(args.startedAt, lastRead(row)),
       attempts: 0,
     });
     await store(ctx, args.appUserId, args.snapshot);
@@ -141,16 +149,15 @@ export const save = internalMutation({
 export const fail = internalMutation({
   args: {
     appUserId: v.string(),
-    startedAt: v.number(),
     status: v.number(),
     waitMs: v.number(),
   },
   returns: v.null(),
-  handler: async (ctx, { appUserId, startedAt, status, waitMs }) => {
+  handler: async (ctx, { appUserId, status, waitMs }) => {
     const row = await readOf(ctx, appUserId);
-    if (!row || row.deleted || row.readAt > startedAt) return null;
+    if (!row || row.deleted) return null;
     const subscriber = await subscriberOf(ctx, appUserId);
-    const attempts = status === 429 ? row.attempts : row.attempts + 1;
+    const attempts = row.attempts + 1;
     const backoff = Math.min(5_000 * 2 ** row.attempts, HOUR);
     const missing = status === 404 && attempts >= NOT_FOUND_ATTEMPTS;
     const wait = missing
@@ -159,19 +166,15 @@ export const fail = internalMutation({
         : NEVER
       : Math.max(waitMs, backoff) * (1 + Math.random() / 4);
     const now = Date.now();
-    const cutoffs = (subscriber?.entitlements ?? [])
-      .map((e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE)
-      .filter((at) => at > now);
+    const kept = (subscriber?.entitlements ?? []).filter(
+      (e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE > now,
+    );
+    const cutoffs = kept.map((e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE);
     const dueAt = Math.min(now + wait, NEVER, ...cutoffs);
     await scheduleRead(ctx, appUserId, dueAt, { attempts });
-    if (!subscriber) return null;
-    const cutoff = now - OUTAGE_GRACE;
-    const entitlements = subscriber.entitlements.filter(
-      (e) => (e.expiresAt ?? NEVER) > cutoff,
-    );
-    if (entitlements.length < subscriber.entitlements.length)
+    if (subscriber)
       await store(ctx, appUserId, {
-        entitlements,
+        entitlements: kept,
         subscriptions: subscriber.subscriptions,
       });
     return null;
@@ -180,17 +183,8 @@ export const fail = internalMutation({
 
 export const getNames = internalQuery({
   args: {},
-  returns: v.union(names, v.null()),
-  handler: async (ctx) => {
-    const row = await ctx.db.query("names").first();
-    return (
-      row && {
-        entitlements: row.entitlements,
-        products: row.products,
-        loadedAt: row.loadedAt,
-      }
-    );
-  },
+  returns: names,
+  handler: async (ctx) => (await ctx.db.query("names").first())?.names ?? {},
 });
 
 export const refreshAll = internalMutation({
@@ -222,7 +216,7 @@ export const sweep = internalMutation({
       .withIndex("by_due_at", (q) => q.lt("dueAt", now - MINUTE))
       .take(200);
     for (const [i, { appUserId }] of due.entries())
-      await scheduleRead(ctx, appUserId, now + i * 250);
+      await scheduleRead(ctx, appUserId, now + i * SPACING);
     return null;
   },
 });

@@ -20,10 +20,28 @@ export const readOf = (ctx: QueryCtx, appUserId: string) =>
     .withIndex("by_app_user_id", (q) => q.eq("appUserId", appUserId))
     .unique();
 
+/** False if the app's hook failed, which undoes only the hook's own writes. */
+export const succeeded = (hook: Promise<unknown>): Promise<boolean> =>
+  hook.then(
+    () => true,
+    (error) => {
+      console.error(`[revenuecat] the app's hook failed: ${String(error)}`);
+      return false;
+    },
+  );
+
 async function waitingJob(ctx: QueryCtx, read: Doc<"reads"> | null) {
   const job = read?.jobId && (await ctx.db.system.get(read.jobId));
   return job?.state.kind === "pending" ? job : null;
 }
+
+/** When the customer's last read started, even if it hasn't finished. */
+export const lastRead = (row: Doc<"reads"> | null) =>
+  row ? (row.dueAt <= Date.now() ? row.dueAt : row.readAt) : 0;
+
+/** Now, or `gap` ms after the customer's last read. */
+export const nextSlot = (row: Doc<"reads"> | null, gap: number) =>
+  Math.max(Date.now(), lastRead(row) + gap);
 
 /** Reads the customer at `dueAt`, unless an earlier read is already waiting. */
 export async function scheduleRead(
@@ -41,12 +59,10 @@ export async function scheduleRead(
     dueAt < NEVER
       ? await ctx.scheduler.runAt(dueAt, internal.sync.read, { appUserId })
       : undefined;
-  const next = { ...fields, dueAt, jobId };
+  const next = { readAt: lastRead(row), ...fields, dueAt, jobId };
   if (row) return await ctx.db.patch("reads", row._id, next);
   await ctx.db.insert("reads", {
     appUserId,
-    readAt: 0,
-    refreshedAt: 0,
     attempts: 0,
     ...next,
   });
@@ -65,7 +81,6 @@ export async function stopReading(
     appUserId,
     dueAt: NEVER,
     readAt: 0,
-    refreshedAt: 0,
     attempts: 0,
     deleted: true,
   });
