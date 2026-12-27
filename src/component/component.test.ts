@@ -55,7 +55,7 @@ function reply({ pathname: path, searchParams }: URL): Reply {
     return { status: body ? 200 : 404, body: body ?? {} };
   }
   const [, id = "", list] =
-    /^\/v2\/projects\/proj1\/customers\/([^/]+)(\/[a-z]+)?$/.exec(path) ?? [];
+    /^\/v2\/projects\/proj1\/customers\/([^/]+)(\/[a-z_]+)?$/.exec(path) ?? [];
   const customer = customers.get(decodeURIComponent(id));
   if (!customer) return { status: 404, body: {} };
   if ("status" in customer) return customer;
@@ -66,13 +66,14 @@ function reply({ pathname: path, searchParams }: URL): Reply {
       body: { items: ids.map((alias) => ({ id: alias })) },
     };
   }
+  if (list === "/active_entitlements")
+    return { status: 200, body: { items: customer.active } };
+  if (list !== "/subscriptions") return { status: 500, body: {} };
   if (searchParams.has("starting_after"))
     return { status: 200, body: { items: [subscription({ id: "sub2" })] } };
   return {
     status: 200,
-    body: list
-      ? { items: customer.subscriptions, next_page: nextPage }
-      : { active_entitlements: { items: customer.active } },
+    body: { items: customer.subscriptions, next_page: nextPage },
   };
 }
 
@@ -108,6 +109,8 @@ afterEach(() => {
 });
 
 const setup = () => convexTest(schema, modules);
+const readsOf = (id: string) =>
+  calls.filter((path) => path.endsWith(`/${id}/active_entitlements`));
 type Test = ReturnType<typeof setup>;
 
 async function pass(t: Test, ms: number) {
@@ -233,7 +236,7 @@ describe("webhook", () => {
   test("reads at once, then at most every 250 ms", async () => {
     const t = setup();
     await subscribed(t);
-    const reads = () => calls.filter((path) => path.endsWith("/ann")).length;
+    const reads = () => readsOf("ann").length;
     vi.advanceTimersByTime(1_000);
     const seen: number[] = [];
     for (let i = 0; i < 3; i++) {
@@ -341,7 +344,7 @@ describe("access", () => {
     await subscribed(t, premium(NOW - HOUR));
     calls = [];
     for (let i = 0; i < 10; i++) await pass(t, 60_000);
-    expect(calls.filter((path) => path.endsWith("/ann"))).toHaveLength(10);
+    expect(readsOf("ann")).toHaveLength(10);
   });
 
   test("is checked again every week", async () => {
@@ -549,7 +552,7 @@ describe("when RevenueCat fails", () => {
     const t = setup();
     await post(t, event("INITIAL_PURCHASE"));
     for (let i = 0; i < 12; i++) await pass(t, 60_000);
-    expect(calls.filter((path) => path.endsWith("/ann"))).toHaveLength(5);
+    expect(readsOf("ann")).toHaveLength(5);
   });
 });
 

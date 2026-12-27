@@ -29,11 +29,9 @@ const revenuecat = createServer((request, response) => {
   const active = { entitlement_id: "entl1", expires_at: expiresAt };
   let body = page([]);
   if (path.endsWith("/entitlements/entl1")) body = { lookup_key: "premium" };
-  if (path.endsWith("/demo-user")) {
+  if (path.endsWith("/demo-user/active_entitlements")) {
     reads++;
-    body = {
-      active_entitlements: page(expiresAt > Date.now() ? [active] : []),
-    };
+    body = page(expiresAt > Date.now() ? [active] : []);
   }
   response.setHeader("content-type", "application/json");
   response.end(JSON.stringify(body));

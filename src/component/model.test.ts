@@ -91,7 +91,7 @@ async function start(pick: Pick) {
     const items = paid(user) ? [{ entitlement_id: "entl1", expires_at }] : [];
     const status = outage;
     const lookup = list === "aliases" && id === user;
-    if (kind === "customers" && (!list || lookup)) {
+    if (list === "active_entitlements" || lookup) {
       reads++;
       const gap = Date.now() - (readAt.get(id) ?? 0);
       if (gap < 245 && !lookup) tooSoon = `${id} ${gap}`;
@@ -113,10 +113,7 @@ async function start(pick: Pick) {
     if (expires_at === undefined) return answer(404);
     if (list === "aliases")
       return answer(200, { items: [{ id: user }, { id: old(user) }] });
-    return answer(
-      200,
-      list ? { items: [] } : { active_entitlements: { items } },
-    );
+    return answer(200, { items: list === "subscriptions" ? [] : items });
   });
 
   const t = convexTest(schema, {

@@ -7,12 +7,7 @@ type Snapshot = Infer<typeof snapshot>;
 type Page<T> = { items: T[]; next_page?: string | null };
 type Credentials = { API_KEY: string; PROJECT_ID: string };
 
-type ApiCustomer = {
-  active_entitlements?: Page<{
-    entitlement_id: string;
-    expires_at: number | null;
-  }>;
-};
+type ApiEntitlement = { entitlement_id: string; expires_at: number | null };
 type ApiSubscription = {
   id: string;
   product_id: string | null;
@@ -60,13 +55,13 @@ async function get<T>(env: Credentials, path: string): Promise<T> {
     response.status,
     Math.max(backoff_ms, retryAfterMs),
     response.status === 401 || response.status === 403
-      ? `RevenueCat refused API_KEY (${response.status}). It must be a v2 key that can read customers, subscriptions, entitlements and products.`
+      ? `RevenueCat refused API_KEY (${response.status}). It must be a v2 key for PROJECT_ID that can read customers, subscriptions, entitlements and products.`
       : undefined,
   );
 }
 
-async function all<T>(env: Credentials, first: Page<T> | string): Promise<T[]> {
-  let page = typeof first === "string" ? await get<Page<T>>(env, first) : first;
+async function all<T>(env: Credentials, path: string): Promise<T[]> {
+  let page = await get<Page<T>>(env, path);
   const items = [...page.items];
   while (page.next_page) {
     page = await get<Page<T>>(env, page.next_page);
@@ -97,14 +92,11 @@ export async function readCustomer(
 ): Promise<{ snapshot: Snapshot; unnamed: string[]; mergedInto: string[] }> {
   const now = Date.now();
   const path = customerPath(env, appUserId);
-  const [customer, subscriptions, aliases] = await Promise.all([
-    get<ApiCustomer>(env, path),
+  const [active, subscriptions, aliases] = await Promise.all([
+    all<ApiEntitlement>(env, `${path}/active_entitlements?limit=100`),
     all<ApiSubscription>(env, `${path}/subscriptions?limit=100`),
     isAnonymous(appUserId) ? readAliases(env, appUserId) : [],
   ]);
-  if (!customer.active_entitlements)
-    throw new RevenueCatError(502, 0, "RevenueCat sent no entitlements");
-  const active = await all(env, customer.active_entitlements);
 
   const listed = new Map(
     subscriptions.flatMap((s) =>
