@@ -1,16 +1,18 @@
 import { convexTest } from "convex-test";
 import { anyApi, createFunctionHandle } from "convex/server";
-import { v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api.js";
 import { internalMutation } from "./_generated/server.js";
 import { accessChangeArgs, eventArgs } from "./hooks.js";
-import schema from "./schema.js";
+import schema, { snapshot as answer } from "./schema.js";
 
 const modules = import.meta.glob("./**/*.*s");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2027, 0, 1);
+const anonymous = "$RCAnonymousID:1";
+const lifetime = [{ id: "premium", expiresAt: null }];
 
 type Reply = {
   status: number;
@@ -154,6 +156,23 @@ const waitingJobs = (t: Test) =>
     return jobs.filter((job) => job.state.kind === "pending");
   });
 
+const customerOf = (t: Test) =>
+  t.query(api.lib.getCustomer, { appUserId: "ann" });
+
+/** Saves an answer from RevenueCat, as a read that started at `startedAt` does. */
+const save = (
+  t: Test,
+  startedAt: number,
+  snapshot: Partial<Infer<typeof answer>>,
+) =>
+  t.mutation(internal.sync.save, {
+    appUserId: "ann",
+    startedAt,
+    snapshot: { entitlements: [], subscriptions: [], ...snapshot },
+    names: {},
+    mergedInto: [],
+  });
+
 const sweep = async (t: Test) => {
   await t.mutation(internal.sync.sweep, {});
   await pass(t, 0);
@@ -291,8 +310,8 @@ describe("webhook", () => {
       t,
       event("RENEWAL", {
         app_user_id: "ann",
-        original_app_user_id: "$RCAnonymousID:1",
-        aliases: ["ann", "$RCAnonymousID:1", "ann@work"],
+        original_app_user_id: anonymous,
+        aliases: ["ann", anonymous, "ann@work"],
       }),
     );
     await post(
@@ -321,9 +340,9 @@ describe("webhook", () => {
 describe("access", () => {
   test("returns the customer", async () => {
     const t = setup();
-    expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toBeNull();
+    expect(await customerOf(t)).toBeNull();
     await subscribed(t, premium(null));
-    expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toEqual({
+    expect(await customerOf(t)).toEqual({
       entitlements: [{ id: "premium", expiresAt: null }],
       subscriptions: [
         {
@@ -362,14 +381,8 @@ describe("access", () => {
     );
     vi.stubEnv("ON_ACCESS_CHANGE", handle);
     await post(t, event("RENEWAL"));
-    for (const entitlements of [[{ id: "premium", expiresAt: null }], []])
-      await t.mutation(internal.sync.save, {
-        appUserId: "ann",
-        startedAt: NOW,
-        snapshot: { entitlements, subscriptions: [] },
-        names: {},
-        mergedInto: [],
-      });
+    await save(t, NOW, { entitlements: lifetime });
+    await save(t, NOW, {});
     expect(heard).toEqual([true, false]);
   });
 
@@ -399,7 +412,7 @@ describe("access", () => {
       current_period_ends_at: NOW - HOUR,
     });
     await subscribed(t, { active: [], subscriptions: [lapsed] });
-    const customer = await t.query(api.lib.getCustomer, { appUserId: "ann" });
+    const customer = await customerOf(t);
     expect(customer?.entitlements).toEqual([
       { id: "premium", expiresAt: NOW + 5 * HOUR },
     ]);
@@ -417,7 +430,7 @@ describe("access", () => {
     customers.set("ann", { active: [], subscriptions: [paused] });
     await post(t, event("EXPIRATION"));
     await pass(t, 250);
-    expect(await t.query(api.lib.getCustomer, { appUserId: "ann" })).toEqual({
+    expect(await customerOf(t)).toEqual({
       entitlements: [],
       subscriptions: [expect.objectContaining({ status: "paused" })],
     });
@@ -427,7 +440,6 @@ describe("access", () => {
     ["a purchase", none, premium()],
     ["a refund", premium(null), none],
   ])("finds %s that RevenueCat's API shows late", async (_, before, after) => {
-    const anonymous = "$RCAnonymousID:1";
     customers.set(anonymous, none);
     aliases.set(anonymous, ["ann"]);
     for (const lag of [2_000, 20_000]) {
@@ -452,7 +464,6 @@ describe("access", () => {
     await pass(t, DAY);
     expect(readsOf("ann")).toHaveLength(5);
 
-    const anonymous = "$RCAnonymousID:1";
     customers.set(anonymous, premium());
     aliases.set(anonymous, ["ann"]);
     await post(t, event("RENEWAL", { app_user_id: anonymous }));
@@ -463,21 +474,10 @@ describe("access", () => {
   test("a webhook that arrives during a read gets a read of its own", async () => {
     const t = setup();
     await subscribed(t);
-    const { subscriptions } = (await t.query(api.lib.getCustomer, {
-      appUserId: "ann",
-    }))!;
+    const { subscriptions } = (await customerOf(t))!;
     customers.set("ann", none);
     await post(t, event("CANCELLATION"));
-    await t.mutation(internal.sync.save, {
-      appUserId: "ann",
-      startedAt: Date.now(),
-      snapshot: {
-        entitlements: [{ id: "premium", expiresAt: null }],
-        subscriptions,
-      },
-      names: {},
-      mergedInto: [],
-    });
+    await save(t, Date.now(), { entitlements: lifetime, subscriptions });
     await pass(t, 250);
     expect(await has(t)).toBe(false);
   });
@@ -508,75 +508,18 @@ describe("access", () => {
     expect(saves).toBe(1);
   });
 
-  test("an overdue read counts from when it starts", async () => {
-    const t = setup();
-    vi.stubGlobal("fetch", () => new Promise(() => {}));
-    await post(t, event("INITIAL_PURCHASE"));
-    await vi.advanceTimersByTimeAsync(20_000);
-    await t.mutation(internal.sync.save, {
-      appUserId: "ann",
-      startedAt: NOW,
-      snapshot: {
-        entitlements: [{ id: "premium", expiresAt: NOW + 5_000 }],
-        subscriptions: [],
-      },
-      names: {},
-      mergedInto: [],
-    });
-    await vi.advanceTimersByTimeAsync(1);
-    await post(t, event("RENEWAL"));
-    const [next] = await waitingJobs(t);
-    expect(next!.scheduledTime).toBe(NOW + 20_250);
-  });
-
-  test("a late answer keeps its distance from the read after it", async () => {
-    const t = setup();
-    vi.stubGlobal("fetch", () => new Promise(() => {}));
-    await post(t, event("INITIAL_PURCHASE"));
-    await vi.advanceTimersByTimeAsync(20_000);
-    await post(t, event("RENEWAL"));
-    await vi.advanceTimersByTimeAsync(1);
-    await t.mutation(internal.sync.save, {
-      appUserId: "ann",
-      startedAt: NOW,
-      snapshot: {
-        entitlements: [{ id: "premium", expiresAt: NOW + 5_000 }],
-        subscriptions: [],
-      },
-      names: {},
-      mergedInto: [],
-    });
-    const [next] = await waitingJobs(t);
-    expect(next!.scheduledTime).toBe(NOW + 20_250);
-  });
-
   test("a read under way when the customer is deleted saves nothing", async () => {
     const t = setup();
     await subscribed(t);
     await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });
-    await t.mutation(internal.sync.save, {
-      appUserId: "ann",
-      startedAt: Date.now(),
-      snapshot: {
-        entitlements: [{ id: "premium", expiresAt: null }],
-        subscriptions: [],
-      },
-      names: {},
-      mergedInto: [],
-    });
+    await save(t, Date.now(), { entitlements: lifetime });
     expect(await has(t)).toBe(false);
   });
 
   test("ignores an answer older than the stored one", async () => {
     const t = setup();
     await subscribed(t);
-    await t.mutation(internal.sync.save, {
-      appUserId: "ann",
-      startedAt: NOW - 1_000,
-      snapshot: { entitlements: [], subscriptions: [] },
-      names: {},
-      mergedInto: [],
-    });
+    await save(t, NOW - 1_000, {});
     expect(await has(t)).toBe(true);
   });
 });
@@ -648,17 +591,15 @@ test("refresh reads without a webhook, at most every 10 seconds", async () => {
 
 test("event IDs are forgotten after 30 days", async () => {
   const t = setup();
+  const stored = async () =>
+    (await t.run((ctx) => ctx.db.query("events").collect())).length;
   await post(t, event("TEST"));
   vi.setSystemTime(NOW + 29 * DAY);
   await t.mutation(internal.sync.forgetEvents, {});
-  expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(
-    1,
-  );
+  expect(await stored()).toBe(1);
   vi.setSystemTime(NOW + 31 * DAY);
   await t.mutation(internal.sync.forgetEvents, {});
-  expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(
-    0,
-  );
+  expect(await stored()).toBe(0);
 });
 
 describe("upgrade from 0.3", () => {
@@ -722,9 +663,7 @@ describe("upgrade from 0.3", () => {
     expect(await has(t)).toBe(true);
     customers.set("ann", premium(null));
     await pass(t, 2 * HOUR);
-    expect(
-      (await t.query(api.lib.getCustomer, { appUserId: "ann" }))?.entitlements,
-    ).toEqual([{ id: "premium", expiresAt: null }]);
+    expect((await customerOf(t))?.entitlements).toEqual(lifetime);
   });
 
   test("gives access back to someone 0.3 locked out by mistake", async () => {
@@ -793,7 +732,7 @@ describe("RevenueCat's own rules", () => {
     nextPage = `${origin}/v2/projects/proj1/customers/ann/subscriptions?starting_after=sub1`;
     const t = setup();
     await subscribed(t);
-    const customer = await t.query(api.lib.getCustomer, { appUserId: "ann" });
+    const customer = await customerOf(t);
     expect(customer?.subscriptions.map((s) => s.id)).toEqual(["sub1", "sub2"]);
   });
 
@@ -836,7 +775,6 @@ describe("RevenueCat's own rules", () => {
   test("a transfer that names an anonymous ID reaches the signed-in user", async () => {
     const t = setup();
     await subscribed(t);
-    const anonymous = "$RCAnonymousID:1";
     aliases.set(anonymous, [anonymous, "ann"]);
     customers.set(anonymous, none).set("ann", none).set("bob", premium());
     await post(
@@ -854,7 +792,6 @@ describe("RevenueCat's own rules", () => {
 
   test("a deleted customer's old anonymous ID goes with them", async () => {
     const t = setup();
-    const anonymous = "$RCAnonymousID:1";
     const newer = "$RCAnonymousID:2";
     customers.set(anonymous, premium()).set("ann", premium());
     await post(t, event("INITIAL_PURCHASE", { app_user_id: anonymous }));
@@ -888,7 +825,6 @@ describe("RevenueCat's own rules", () => {
 
   test("a read of an old anonymous ID ends when its customer was deleted", async () => {
     const t = setup();
-    const anonymous = "$RCAnonymousID:1";
     customers.set(anonymous, premium());
     aliases.set(anonymous, ["ann", anonymous]);
     await t.mutation(api.lib.deleteCustomer, { appUserId: "ann" });

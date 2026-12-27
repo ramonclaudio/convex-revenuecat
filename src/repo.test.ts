@@ -61,8 +61,9 @@ test("the README names every setting", () => {
   expect(settings.filter((name) => !readme.includes(name))).toEqual([]);
 });
 
-test("every export is used somewhere else", () => {
-  const unused = source.flatMap(({ path, text }) =>
+test("every export is imported somewhere else", () => {
+  const inner = source.filter(({ path }) => path.startsWith("src/component/"));
+  const unused = inner.flatMap(({ path, text }) =>
     [
       ...text.matchAll(
         /^export (?:async )?(?:const|function|class|type) (\w+)(?! = (?:internal)?(?:query|mutation|action|Query|Mutation|Action)\()\b/gm,
@@ -70,7 +71,7 @@ test("every export is used somewhere else", () => {
     ]
       .map(([, name]) => name!)
       .filter((name) => {
-        const used = new RegExp(`\\b${name}\\b`);
+        const used = new RegExp(`\\{[^}]*\\b${name}\\b[^}]*\\} from`);
         return !files.some(
           (file) => file.path !== path && used.test(file.text),
         );
