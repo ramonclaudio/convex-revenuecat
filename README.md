@@ -4,7 +4,9 @@
 [![Convex component](https://www.convex.dev/components/badge/ramonclaudio-convex-revenuecat)](https://www.convex.dev/components/ramonclaudio-convex-revenuecat)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Check who has access to your paid features, right from your own Convex database.
+In-app purchases and subscriptions for Convex apps, using RevenueCat. Check who
+has access to your paid features, right from your own database. It works with
+Expo, React Native, SwiftUI and Kotlin.
 
 RevenueCat already knows who has access, so this component keeps a copy of that
 answer in Convex and keeps it up to date. That way checking access is just one
@@ -172,7 +174,8 @@ webhook. Wait for `signedIn` before you show the buy button, so nobody buys
 something on the wrong account.
 
 On web and in Expo Go, RevenueCat's SDK doesn't tell the hook about a purchase,
-so there your customer waits for the webhook. That takes a second or two.
+so there your customer waits for the webhook. That usually takes a few seconds,
+but it can take up to a minute.
 
 If your Expo app uses CocoaPods, which is the default in SDK 58, install
 `react-native-purchases@11`. Version 12 only works with Swift packages.

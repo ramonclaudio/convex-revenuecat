@@ -225,7 +225,7 @@ refreshes the dev toolchain and CI.
   memory disclosure) in the `ws@8.18.0` that `convex` pins. Dev-tree only, never
   shipped in the published package. The fix is on convex `main` but unreleased.
   Drop the override once `convex` ships `> 1.39.1` with `ws >= 8.20.1`. See
-  [get-convex/convex-js#166](https://github.com/get-convex/convex-js/issues/166).
+  [convex/convex-js#166](https://github.com/convex/convex-js/issues/166).
 
 ### Changed
 
