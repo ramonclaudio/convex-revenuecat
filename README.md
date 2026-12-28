@@ -4,11 +4,12 @@
 [![Convex component](https://www.convex.dev/components/badge/ramonclaudio-convex-revenuecat)](https://www.convex.dev/components/ramonclaudio-convex-revenuecat)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Who has access, live in your Convex database.
+Check who has access to your paid features, right from your own Convex database.
 
-RevenueCat already knows who is subscribed. This component keeps a copy of its
-answer in Convex, so checking access is one database read and your UI updates by
-itself when someone buys, renews, gets a refund or runs out.
+RevenueCat already knows who has access, so this component keeps a copy of that
+answer in Convex and keeps it up to date. That way checking access is just one
+call, and your screens update on their own when someone buys, renews or gets a
+refund.
 
 ```typescript
 const isPremium = await revenuecat.hasEntitlement(ctx, {
@@ -17,18 +18,23 @@ const isPremium = await revenuecat.hasEntitlement(ctx, {
 });
 ```
 
-Purchases still happen in your app with the
-[RevenueCat SDK](https://www.revenuecat.com/docs/getting-started/installation).
+You still use the
+[RevenueCat SDK](https://www.revenuecat.com/docs/getting-started/installation)
+in your app for the actual purchases.
+
+I made this while I was adding RevenueCat to my own Convex apps. I didn't want
+to write the same webhook code for every app, or call RevenueCat every time I
+needed to check if someone was premium.
 
 ## Setup
 
-**1. Install.** Needs `convex` 1.52 or later.
+**1. Install the package.** You need `convex` 1.52 or later.
 
 ```bash
 npm install convex-revenuecat
 ```
 
-**2. Add the component** in `convex/convex.config.ts`.
+**2. Add the component.** This goes in `convex/convex.config.ts`.
 
 ```typescript
 import { defineApp } from "convex/server";
@@ -55,9 +61,10 @@ app.use(revenuecat, {
 export default app;
 ```
 
-**3. Set the three values.** In RevenueCat, create a **v2** secret API key with
-read access to customers, subscriptions, entitlements and products. The project
-ID is under Project Settings → General.
+**3. Set three values.** In RevenueCat, open **API keys** and create a secret
+key. Pick version **V2** and let it read customers, subscriptions, entitlements
+and products. Then go to **Project settings**, **General** and copy your project
+ID.
 
 ```bash
 npx convex env set REVENUECAT_API_KEY "sk_..."
@@ -65,12 +72,23 @@ npx convex env set REVENUECAT_PROJECT_ID "proj..."
 npx convex env set REVENUECAT_WEBHOOK_AUTH "$(openssl rand -base64 32)"
 ```
 
-**4. Add the webhook.** In RevenueCat, go to Integrations → Webhooks. They are a
-Pro feature, free up to $2,500 of monthly tracked revenue. The URL is
-`https://<your-deployment>.convex.site/webhooks/revenuecat` and the
-authorization header is the value of `REVENUECAT_WEBHOOK_AUTH`.
+The last one makes a random password for you. You need it in the next step, and
+`npx convex env get REVENUECAT_WEBHOOK_AUTH` shows it. Now run `npx convex dev`
+to deploy.
 
-## Use it
+**4. Connect RevenueCat to Convex.** In RevenueCat, open **Integrations**, then
+**Webhooks**, and create one.
+
+- The URL is `https://<your-deployment>.convex.site/webhooks/revenuecat`
+- The authorization header is the password from step 3
+
+That's it. RevenueCat now tells Convex whenever something changes. Webhooks need
+RevenueCat's Pro plan, which is free up to $2,500 of revenue a month.
+
+## Check access
+
+An _entitlement_ is just RevenueCat's word for something a customer gets to use,
+like `premium`. This goes in `convex/purchases.ts`.
 
 ```typescript
 import { v } from "convex/values";
@@ -104,57 +122,49 @@ export const refreshPurchases = mutation({
 });
 ```
 
-`appUserId` must be the ID your app passes to `Purchases.logIn()`. Always take
-it from `ctx.auth`, never from the client, or anyone could read anyone's
-purchases. With Convex Auth v2, `subject` is a session ID, so use your user's ID
-instead.
+Then in your app it's just `useQuery(api.purchases.isPremium)`.
 
-| Method                                              | What it does                                                                                     |
-| :-------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
-| `hasEntitlement(ctx, { appUserId, entitlementId })` | Whether the customer has this entitlement right now.                                             |
-| `getCustomer(ctx, { appUserId })`                   | Active entitlements and all subscriptions, or `null` if unknown.                                 |
-| `refresh(ctx, { appUserId })`                       | Reads the customer from RevenueCat again, at most every 10 seconds.                              |
-| `deleteCustomer(ctx, { appUserId })`                | Deletes what's stored here about the customer, except their IDs. Their data at RevenueCat stays. |
+**Use the same user ID everywhere.** Whatever ID your app gives to
+`Purchases.logIn()` is the one to use as `appUserId`. Always read it from
+`ctx.auth` and don't let the app send it, because then anyone could look up
+anyone. If you're on Convex Auth v2, `subject` is a session ID, so use your
+user's ID instead.
 
-Call `refresh` from your app after a purchase, a restore or `Purchases.logIn`,
-and when a RevenueCat paywall closes. Access then doesn't wait for the webhook,
-and `logIn` doesn't send one:
+## Refresh after a purchase
 
 ```typescript
 await Purchases.purchasePackage(selectedPackage);
 await refreshPurchases(); // useMutation(api.purchases.refreshPurchases)
 ```
 
-A deleted customer stays deleted: only their IDs are kept, so that a late
-webhook can't bring them back. Calling `refresh` for their ID starts again.
+Do this after a purchase, a restore or a login, and when a RevenueCat paywall
+closes. That way your customer isn't stuck waiting for RevenueCat to tell Convex
+about it.
 
-This covers the anonymous ID they had before logging in, too. `deleteCustomer`
-asks RevenueCat for it, so if you also delete the customer at RevenueCat, do
-that a minute later. Otherwise RevenueCat can't tell which ID was theirs.
+## Methods
 
-To return a customer from your own query, use `v.union(vCustomer, v.null())` as
-its `returns`. `vCustomer` comes from `convex-revenuecat`.
+| Method                                              | What it does                                                                              |
+| :-------------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `hasEntitlement(ctx, { appUserId, entitlementId })` | Checks if the customer has this entitlement now.                                          |
+| `getCustomer(ctx, { appUserId })`                   | Gets active entitlements and all subscriptions, or `null` for an unknown customer.        |
+| `refresh(ctx, { appUserId })`                       | Reads the customer from RevenueCat again, at most every 10 seconds.                       |
+| `deleteCustomer(ctx, { appUserId })`                | Deletes the customer's data from Convex, except their IDs. RevenueCat keeps its own data. |
 
-Each subscription has `id`, `productId`, `entitlementIds`, `store`, `status`,
-`givesAccess`, `willRenew`, `isSandbox`, `startedAt`, `periodEndsAt` and
-`managementUrl`. For example, a trial is `status === "trialing"`.
+## Run your own code
 
-## Run code when something happens
+You can also have the component call two of your own functions. Both are
+optional.
 
-Both hooks are optional internal mutations. Add them to `env` in
-`convex.config.ts`, next to `API_KEY`:
+- `ON_ACCESS_CHANGE` runs when someone gets or loses access.
+- `ON_EVENT` runs once for every RevenueCat event, so that's the one to use for
+  coins or credits.
 
-```typescript
-import { internal } from "./_generated/api";
-
-    ON_ACCESS_CHANGE: internal.purchases.onAccessChange,
-    ON_EVENT: internal.purchases.onEvent,
-```
+First, add the functions to `convex/purchases.ts`.
 
 ```typescript
 import { accessChangeArgs, eventArgs } from "convex-revenuecat";
+import { internalMutation } from "./_generated/server";
 
-// An entitlement turned on or off, including when it simply ran out.
 export const onAccessChange = internalMutation({
   args: accessChangeArgs,
   returns: v.null(),
@@ -163,8 +173,6 @@ export const onAccessChange = internalMutation({
   },
 });
 
-// Every RevenueCat event, once. Use it to credit consumables or for analytics.
-// If it throws, RevenueCat sends the event again, up to five times.
 export const onEvent = internalMutation({
   args: eventArgs,
   returns: v.null(),
@@ -174,49 +182,30 @@ export const onEvent = internalMutation({
 });
 ```
 
-To sell coins or credits, log the user in before the purchase so the event
-carries their ID, and take coins back on `CANCELLATION`, which RevenueCat sends
-when a one-time purchase is refunded.
-[The example](example/convex/revenuecat.ts) does both, with a test.
+Then tell the component about them in `convex/convex.config.ts`. If it's a new
+project, run `npx convex dev` once before you do this, because that's what
+creates the `_generated` folder.
 
-Both hooks run inside the component's own transaction, so changes always arrive
-in order. If a hook throws or runs into Convex's one-second limit, only its own
-writes are undone and access is still updated. `ON_ACCESS_CHANGE` isn't called
-again for that change. Schedule slow work instead of doing it in a hook.
+```typescript
+import { internal } from "./_generated/api";
 
-Convex doesn't allow names that start with `$` or aren't plain ASCII. If your
-RevenueCat metadata has them, they arrive URL-encoded: `$ref` is `%24ref`.
+app.use(revenuecat, {
+  httpPrefix: "/webhooks/",
+  env: {
+    // Keep the three values from step 2 here.
+    ON_ACCESS_CHANGE: internal.purchases.onAccessChange,
+    ON_EVENT: internal.purchases.onEvent,
+  },
+});
+```
 
-In a new project, run `npx convex dev` once before adding hooks, so that
-`_generated` exists.
+Keep your functions short, because each one only gets a second.
+[Here are the rules](docs/how-it-works.md#your-functions), and there's
+[a coins example](example/convex/revenuecat.ts) you can copy.
 
-## How it behaves
+## Test your app
 
-- A webhook, a `refresh` or an expiry makes the component read the customer from
-  RevenueCat and save the answer. The event itself never decides access, so
-  late, repeated or reordered events can't break it.
-- A webhook is read at once. More events for the same customer share the next
-  read, at least 250 ms later. RevenueCat's API can lag behind its webhooks, so
-  the customer is read once or twice more in the next 30 seconds.
-- Access ends about a second after it expires, without a webhook.
-- If RevenueCat can't be reached, reads are retried and access lasts up to three
-  days past its expiry, as in RevenueCat's own SDKs.
-- Google Play renewals can show a short gap, so access continues for up to six
-  hours while a renewal is expected.
-- Sandbox purchases give access too, as they do in RevenueCat. Check `isSandbox`
-  if you need to tell them apart.
-- RevenueCat sends nothing when you attach an entitlement to a product people
-  already own, or for events while a webhook is disabled. To read everyone
-  again, at about 7,000 customers an hour, run
-  `npx convex run --component revenuecat sync:refreshAll`.
-- Event IDs are kept for 30 days. Payloads and customer attributes aren't
-  stored.
-
-To also verify RevenueCat's webhook signature, turn on HMAC signing for the
-webhook, add `SIGNING_SECRET` to the component's `env` and set it like the other
-values.
-
-## Test it
+You can give a customer access in a test without calling RevenueCat at all.
 
 ```typescript
 import component from "convex-revenuecat/test";
@@ -228,15 +217,23 @@ await component.setCustomer(t, "user1", {
 });
 ```
 
-`setCustomer` gives a customer access without calling RevenueCat. See
-[the example's test](example/convex/revenuecat.test.ts).
+## Good to know
+
+- When a subscription runs out, access stops about a second later.
+- If RevenueCat is down, your customers keep their access for up to three more
+  days.
+- Test purchases give access too, so check `isSandbox` if you need to tell them
+  apart.
+- RevenueCat can also sign its messages. If you want the component to check
+  that, turn on HMAC signing for the webhook and add `SIGNING_SECRET` to `env`
+  like the other values.
 
 ## More
 
-- [Upgrading from 0.3](docs/upgrading.md)
-- [Example backend](example/convex/revenuecat.ts)
+- [How it works](docs/how-it-works.md)
+- [Upgrading from 0.3 or earlier](docs/upgrading.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
-- [Reporting a vulnerability](SECURITY.md)
+- [Reporting a security problem](SECURITY.md)
 
 Apache-2.0

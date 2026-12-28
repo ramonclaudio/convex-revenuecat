@@ -21,7 +21,7 @@ export type Subscription = Customer["subscriptions"][number];
 export class RevenueCat {
   constructor(private readonly component: ComponentApi) {}
 
-  /** Whether the customer has this entitlement right now. */
+  /** Checks if the customer has this entitlement now. */
   hasEntitlement(
     ctx: QueryCtx,
     args: User & { entitlementId: string },
@@ -29,7 +29,7 @@ export class RevenueCat {
     return ctx.runQuery(this.component.lib.hasEntitlement, args);
   }
 
-  /** Active entitlements and all subscriptions, or null if unknown. */
+  /** Gets active entitlements and all subscriptions, or null for an unknown customer. */
   getCustomer(ctx: QueryCtx, args: User): Promise<Customer | null> {
     return ctx.runQuery(this.component.lib.getCustomer, args);
   }
@@ -39,7 +39,7 @@ export class RevenueCat {
     return ctx.runMutation(this.component.lib.refresh, args);
   }
 
-  /** Deletes what's stored here about the customer, except their IDs. */
+  /** Deletes the customer's data from Convex, except their IDs. */
   deleteCustomer(ctx: MutationCtx, args: User): Promise<null> {
     return ctx.runMutation(this.component.lib.deleteCustomer, args);
   }
