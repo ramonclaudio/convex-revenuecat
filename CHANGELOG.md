@@ -20,6 +20,9 @@
 - The coins example skipped every sandbox purchase, so people on TestFlight and
   in App Review bought coins and got none. It now skips only Test Store
   purchases. If you copied it, change that line in your app too.
+- The README only told Convex Auth v2 users not to use `subject` as the user ID.
+  It's wrong on older versions too, and then people who paid look like free
+  users. If you're on Convex Auth, use `getAuthUserId(ctx)` instead.
 
 ## [0.4.1] - 2026-12-28
 

@@ -138,8 +138,11 @@ Then in your app it's just `useQuery(api.purchases.isPremium)`.
 **Use the same user ID everywhere.** Whatever ID your app gives to
 `Purchases.logIn()` is the one to use as `appUserId`. Always read it from
 `ctx.auth` and don't let the app send it, because then anyone could look up
-anyone. If you're on Convex Auth v2, `subject` is a session ID, so use your
-user's ID instead.
+anyone.
+
+If you're on Convex Auth, `subject` isn't your user's ID and it changes every
+time they sign in, so use `getAuthUserId(ctx)` instead. Return that ID from a
+query so your app can pass it to `Purchases.logIn()` too.
 
 ## Use it in your app
 
