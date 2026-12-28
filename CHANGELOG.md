@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 0.3 worked out who has access by adding up webhook events. When an event was
 late, out of order or missing, people who were still paying could be locked out,
 and people whose access had ended could keep it. 0.4 asks RevenueCat instead and
