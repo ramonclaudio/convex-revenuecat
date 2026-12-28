@@ -19,7 +19,7 @@ which still handles purchases client-side.
 npm install convex-revenuecat convex
 ```
 
-`convex` is a peer dependency (`>=1.35.1`). `pnpm` and `bun` work too.
+`convex` is a peer dependency (`>=1.52.0`). `pnpm` and `bun` work too.
 
 ## Setup
 

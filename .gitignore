@@ -23,9 +23,6 @@ example/dist/
 # npm pack output
 *.tgz
 
-# Cache
-.eslintcache
-
 # Local planning workspace
 plans/
 
