@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Added
+
+- `useRevenueCat` for Expo and React Native, from `convex-revenuecat/react`. It
+  logs your user in to RevenueCat and refreshes Convex when the phone and Convex
+  don't agree on what they have. RevenueCat sends no webhook when someone buys
+  first and logs in after, so before this you had to remember to refresh.
+- Guides for SwiftUI and Kotlin apps, and for going live.
+
+### Changed
+
+- When RevenueCat doesn't know a customer, the log now says which ID it was.
+- When a webhook is refused, the log now says if it was the password or the
+  signature.
+
+### Fixed
+
+- The coins example skipped every sandbox purchase, so people on TestFlight and
+  in App Review bought coins and got none. It now skips only Test Store
+  purchases. If you copied it, change that line in your app too.
+- The README only told Convex Auth v2 users not to use `subject` as the user ID.
+  It's wrong on older versions too, and then people who paid look like free
+  users. If you're on Convex Auth, use `getAuthUserId(ctx)` instead.
+
 ## [0.4.1] - 2026-12-28
 
 ### Fixed

@@ -217,6 +217,9 @@ describe("webhook", () => {
     expect(await post(t, event("TEST"), {})).toBe(401);
     vi.stubEnv("WEBHOOK_AUTH", "");
     expect(await post(t, event("TEST"), { authorization: "" })).toBe(401);
+    expect(console.error).toHaveBeenLastCalledWith(
+      expect.stringContaining("WEBHOOK_AUTH"),
+    );
   });
 
   test("accepts the password with or without Bearer on either side", async () => {
@@ -238,6 +241,9 @@ describe("webhook", () => {
     expect(await post(t, body, await sign(body, "other"))).toBe(401);
     expect(await post(t, `${body} `, await sign(body, "key"))).toBe(401);
     expect(await post(t, body, await sign(body, "key", NOW - HOUR))).toBe(401);
+    expect(console.error).toHaveBeenLastCalledWith(
+      expect.stringContaining("SIGNING_SECRET"),
+    );
   });
 
   test("refuses bodies it can't use", async () => {
@@ -334,6 +340,15 @@ describe("webhook", () => {
 });
 
 describe("access", () => {
+  test("says which ID RevenueCat doesn't know", async () => {
+    const t = setup();
+    await t.mutation(api.lib.refresh, { appUserId: "ghost" });
+    await pass(t, 0);
+    expect(console.error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/ghost.*Purchases\.logIn/),
+    );
+  });
+
   test("returns the customer", async () => {
     const t = setup();
     expect(await customerOf(t)).toBeNull();

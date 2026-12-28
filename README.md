@@ -82,7 +82,8 @@ to deploy.
 - The URL is `https://<your-deployment>.convex.site/webhooks/revenuecat`
 - The authorization header is the password from step 3
 
-That's it. RevenueCat now tells Convex whenever something changes. Webhooks need
+That's it. RevenueCat now tells Convex whenever something changes. If the
+password doesn't match, you'll see it in your Convex logs. Webhooks need
 RevenueCat's Pro plan, which is free up to $2,500 of revenue a month.
 
 ## Check access
@@ -92,7 +93,7 @@ like `premium`. This goes in `convex/purchases.ts`.
 
 ```typescript
 import { v } from "convex/values";
-import { RevenueCat } from "convex-revenuecat";
+import { RevenueCat, vCustomer } from "convex-revenuecat";
 import { components } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 
@@ -111,6 +112,16 @@ export const isPremium = query({
   },
 });
 
+export const customer = query({
+  args: {},
+  returns: v.union(vCustomer, v.null()),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    return await revenuecat.getCustomer(ctx, { appUserId: identity.subject });
+  },
+});
+
 export const refreshPurchases = mutation({
   args: {},
   returns: v.null(),
@@ -122,24 +133,53 @@ export const refreshPurchases = mutation({
 });
 ```
 
-Then in your app it's just `useQuery(api.purchases.isPremium)`.
+Then in your app it's just `useQuery(api.purchases.isPremium)`. If a mutation is
+something people pay for, call `hasEntitlement` at the start of it too, because
+hiding a button in your app doesn't stop anyone.
 
 **Use the same user ID everywhere.** Whatever ID your app gives to
 `Purchases.logIn()` is the one to use as `appUserId`. Always read it from
 `ctx.auth` and don't let the app send it, because then anyone could look up
-anyone. If you're on Convex Auth v2, `subject` is a session ID, so use your
-user's ID instead.
+anyone.
 
-## Refresh after a purchase
+If you're on Convex Auth, `subject` isn't your user's ID and it changes every
+time they sign in, so use `getAuthUserId(ctx)` instead. Return that ID from a
+query so your app can pass it to `Purchases.logIn()` too.
 
-```typescript
-await Purchases.purchasePackage(selectedPackage);
-await refreshPurchases(); // useMutation(api.purchases.refreshPurchases)
+## Use it in your app
+
+**Expo and React Native.** Call `Purchases.configure` when your app starts like
+you normally would, and then use this hook once, near the top of your app.
+
+```tsx
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useRevenueCat } from "convex-revenuecat/react";
+import Purchases from "react-native-purchases";
+
+const { isLoading, isAuthenticated } = useConvexAuth();
+const { userId } = useAuth(); // from Clerk, or whatever you use
+
+const signedIn = useRevenueCat(Purchases, {
+  userId: isLoading ? undefined : isAuthenticated ? userId : null,
+  customer: useQuery(api.purchases.customer),
+  refresh: useMutation(api.purchases.refreshPurchases),
+});
 ```
 
-Do this after a purchase, a restore or a login, and when a RevenueCat paywall
-closes. That way your customer isn't stuck waiting for RevenueCat to tell Convex
-about it.
+It logs your user in and out of RevenueCat. It also refreshes Convex after a
+purchase, a restore or a login, so your customer isn't stuck waiting for the
+webhook. Wait for `signedIn` before you show the buy button, so nobody buys
+something on the wrong account.
+
+On web and in Expo Go, RevenueCat's SDK doesn't tell the hook about a purchase,
+so there your customer waits for the webhook. That takes a second or two.
+
+If your Expo app uses CocoaPods, which is the default in SDK 58, install
+`react-native-purchases@11`. Version 12 only works with Swift packages.
+
+**SwiftUI, Kotlin or anything else.** Log in to RevenueCat with your user's ID
+and call `refreshPurchases` after a login, a purchase or a restore.
+[Here's the code](docs/swift-and-kotlin.md).
 
 ## Methods
 
@@ -217,13 +257,22 @@ await component.setCustomer(t, "user1", {
 });
 ```
 
+## Go live
+
+- Set the three values again with `npx convex env set --prod`, and create
+  another webhook in RevenueCat for your production URL.
+- Let that webhook send sandbox purchases too. TestFlight and App Review use
+  your live app, but what they buy is a sandbox purchase. That's also why you
+  shouldn't lock out `isSandbox` customers in production.
+- Use your App Store and Google Play keys in release builds. RevenueCat's SDK
+  crashes on purpose if it finds a Test Store key in one.
+
 ## Good to know
 
 - When a subscription runs out, access stops about a second later.
 - If RevenueCat is down, your customers keep their access for up to three more
   days.
-- Test purchases give access too, so check `isSandbox` if you need to tell them
-  apart.
+- Test purchases give access too. `isSandbox` tells you which ones they are.
 - RevenueCat can also sign its messages. If you want the component to check
   that, turn on HMAC signing for the webhook and add `SIGNING_SECRET` to `env`
   like the other values.
@@ -231,6 +280,7 @@ await component.setCustomer(t, "user1", {
 ## More
 
 - [How it works](docs/how-it-works.md)
+- [SwiftUI and Kotlin](docs/swift-and-kotlin.md)
 - [Upgrading from 0.3 or earlier](docs/upgrading.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)

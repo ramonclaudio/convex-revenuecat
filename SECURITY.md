@@ -6,7 +6,7 @@ Security fixes ship for the latest minor release only, currently 0.4.x.
 
 Please don't open a public issue. Use
 [GitHub's private reporting](https://github.com/ramonclaudio/convex-revenuecat/security/advisories/new)
-or email `security@ramonclaudio.com`.
+or email `security@rmncldyo.com`.
 
 Say which version is affected, what an attacker could do and how to reproduce
 it. Leave out real keys, `REVENUECAT_WEBHOOK_AUTH` values and customer IDs, and

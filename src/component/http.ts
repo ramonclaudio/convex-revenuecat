@@ -117,6 +117,11 @@ export const receive = internalMutation({
   },
 });
 
+function refuse(reason: string): Response {
+  console.error(`[revenuecat] Refused a webhook. ${reason}`);
+  return new Response(null, { status: 401 });
+}
+
 const http = httpRouter();
 
 http.route({
@@ -129,7 +134,7 @@ http.route({
         withoutBearer(env.WEBHOOK_AUTH),
       ))
     )
-      return new Response(null, { status: 401 });
+      return refuse("Its authorization header isn't the same as WEBHOOK_AUTH.");
     const body = new Uint8Array(await request.arrayBuffer());
     const signature =
       request.headers.get("x-revenuecat-webhook-signature") ?? "";
@@ -137,7 +142,7 @@ http.route({
       env.SIGNING_SECRET &&
       !(await validSignature(signature, body, env.SIGNING_SECRET))
     )
-      return new Response(null, { status: 401 });
+      return refuse("Its signature doesn't match SIGNING_SECRET.");
     let event;
     try {
       ({ event } = JSON.parse(new TextDecoder().decode(body), withValidNames));

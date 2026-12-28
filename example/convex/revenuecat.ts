@@ -58,7 +58,7 @@ export const onEvent = internalMutation({
   returns: v.null(),
   handler: async (ctx, { event }) => {
     const coins = (COINS[event.product_id] ?? 0) * (CHANGE[event.type] ?? 0);
-    if (coins && event.environment === "PRODUCTION")
+    if (coins && event.store !== "TEST_STORE")
       await ctx.db.insert("coins", { appUserId: event.app_user_id, coins });
     return null;
   },

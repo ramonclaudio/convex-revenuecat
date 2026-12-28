@@ -49,6 +49,9 @@ These are the rules for `ON_ACCESS_CHANGE` and `ON_EVENT`.
 - If `ON_EVENT` fails, RevenueCat sends the event again, up to five times.
   `ON_ACCESS_CHANGE` only gets one try.
 - `ON_ACCESS_CHANGE` also runs when access just runs out.
+- `ON_ACCESS_CHANGE` only runs when something changes. If you use it to keep
+  `isPremium` on your own users table, fill that in once with `hasEntitlement`
+  for the people who already have access.
 - Convex doesn't allow names that start with `$` or have letters like `é`, so if
   your RevenueCat metadata has any, the component renames them. For example,
   `$ref` turns into `%24ref`.
@@ -76,7 +79,9 @@ or any customer attributes.
 
 Each subscription has `id`, `productId`, `entitlementIds`, `store`, `status`,
 `givesAccess`, `willRenew`, `isSandbox`, `startedAt`, `periodEndsAt` and
-`managementUrl`. If someone is on a trial, `status` is `"trialing"`.
+`managementUrl`. If someone is on a trial, `status` is `"trialing"`. If their
+payment failed, it's `"in_grace_period"` or `"in_billing_retry"`, so you can ask
+them to fix it and link to `managementUrl`.
 
 If you want to return a customer from your own query, import `vCustomer` from
 `convex-revenuecat` and set `returns` to `v.union(vCustomer, v.null())`.
