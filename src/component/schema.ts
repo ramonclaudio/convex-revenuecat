@@ -1,12 +1,10 @@
 import { defineSchema, defineTable } from "convex/server";
 import { type Infer, v } from "convex/values";
 
-const entitlement = v.object({
+export const entitlement = v.object({
   id: v.string(),
   expiresAt: v.union(v.number(), v.null()),
 });
-
-export type Entitlement = Infer<typeof entitlement>;
 
 const subscription = v.object({
   id: v.string(),
@@ -29,6 +27,11 @@ export const snapshot = v.object({
 
 /** RevenueCat's internal IDs and the names apps use for them. */
 export const names = v.record(v.string(), v.string());
+
+export type Entitlement = Infer<typeof entitlement>;
+export type Subscription = Infer<typeof subscription>;
+export type Customer = Infer<typeof snapshot>;
+export type Names = Infer<typeof names>;
 
 const legacy = defineTable(v.any()).index("by_app_user", ["appUserId"]);
 

@@ -5,10 +5,10 @@ import {
   type GenericSchema,
   type SchemaDefinition,
 } from "convex/server";
-import { type Infer, v } from "convex/values";
+import { v } from "convex/values";
 import type { ComponentApi } from "./component/_generated/component.js";
 import { internalMutation } from "./component/_generated/server.js";
-import schema, { snapshot } from "./component/schema.js";
+import schema, { type Customer, snapshot } from "./component/schema.js";
 import { subscriberOf } from "./component/tables.js";
 
 type Test = TestConvex<SchemaDefinition<GenericSchema, boolean>>;
@@ -41,7 +41,7 @@ export function register(t: Test, name = "revenuecat"): ComponentApi {
 export async function setCustomer(
   t: Test,
   appUserId: string,
-  customer: Partial<Infer<typeof snapshot>>,
+  customer: Partial<Customer>,
   name = "revenuecat",
 ): Promise<void> {
   await t.mutation((componentsGeneric()[name] as any).testing.setCustomer, {
