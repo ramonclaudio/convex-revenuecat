@@ -10,9 +10,9 @@ API key.
    0.4.
 2. Follow steps 2 and 3 of the [setup](../README.md#setup). Keep your current
    `REVENUECAT_WEBHOOK_AUTH`.
-3. Remove `registerRoutes` from `convex/http.ts`. The webhook URL stays the
-   same, unless you passed your own `path`. In that case, change the URL in
-   RevenueCat.
+3. Remove `registerRoutes` from `convex/http.ts`. On 0.1 and 0.2, remove the
+   route that uses `httpHandler` instead. The webhook URL stays the same, unless
+   you chose your own path. In that case, change the URL in RevenueCat.
 4. Replace the methods below and deploy.
 
 Nobody loses access while this happens. Each customer keeps their old access
