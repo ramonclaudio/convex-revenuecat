@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- When RevenueCat doesn't know a customer, the log now says which ID it was.
+- When a webhook is refused, the log now says if it was the password or the
+  signature.
+
 ### Fixed
 
 - The coins example skipped every sandbox purchase, so people on TestFlight and

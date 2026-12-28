@@ -82,7 +82,8 @@ to deploy.
 - The URL is `https://<your-deployment>.convex.site/webhooks/revenuecat`
 - The authorization header is the password from step 3
 
-That's it. RevenueCat now tells Convex whenever something changes. Webhooks need
+That's it. RevenueCat now tells Convex whenever something changes. If the
+password doesn't match, you'll see it in your Convex logs. Webhooks need
 RevenueCat's Pro plan, which is free up to $2,500 of revenue a month.
 
 ## Check access

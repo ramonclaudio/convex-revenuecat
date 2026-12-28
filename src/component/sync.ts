@@ -89,9 +89,13 @@ export const read = internalAction({
     } catch (error) {
       const { status, waitMs } =
         error instanceof RevenueCatError ? error : { status: 0, waitMs: 0 };
-      console.error(
-        `[revenuecat] ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const reason =
+        status === 404
+          ? `RevenueCat has no customer ${appUserId}. Check that your app gives this ID to Purchases.logIn().`
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      console.error(`[revenuecat] ${reason}`);
       await ctx.runMutation(internal.sync.fail, {
         appUserId,
         status,
