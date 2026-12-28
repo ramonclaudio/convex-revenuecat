@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- `useRevenueCat` for Expo and React Native, from `convex-revenuecat/react`. It
+  logs your user in to RevenueCat and refreshes Convex when the phone and Convex
+  don't agree on what they have. RevenueCat sends no webhook when someone buys
+  first and logs in after, so before this you had to remember to refresh.
+
 ### Changed
 
 - When RevenueCat doesn't know a customer, the log now says which ID it was.

@@ -93,7 +93,7 @@ like `premium`. This goes in `convex/purchases.ts`.
 
 ```typescript
 import { v } from "convex/values";
-import { RevenueCat } from "convex-revenuecat";
+import { RevenueCat, vCustomer } from "convex-revenuecat";
 import { components } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
 
@@ -109,6 +109,16 @@ export const isPremium = query({
       appUserId: identity.subject,
       entitlementId: "premium",
     });
+  },
+});
+
+export const customer = query({
+  args: {},
+  returns: v.union(vCustomer, v.null()),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    return await revenuecat.getCustomer(ctx, { appUserId: identity.subject });
   },
 });
 
@@ -131,16 +141,36 @@ Then in your app it's just `useQuery(api.purchases.isPremium)`.
 anyone. If you're on Convex Auth v2, `subject` is a session ID, so use your
 user's ID instead.
 
-## Refresh after a purchase
+## Use it in your app
 
-```typescript
-await Purchases.purchasePackage(selectedPackage);
-await refreshPurchases(); // useMutation(api.purchases.refreshPurchases)
+**Expo and React Native.** Call `Purchases.configure` when your app starts like
+you normally would, and then use this hook once, near the top of your app.
+
+```tsx
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useRevenueCat } from "convex-revenuecat/react";
+import Purchases from "react-native-purchases";
+
+const { isLoading, isAuthenticated } = useConvexAuth();
+const { userId } = useAuth(); // from Clerk, or whatever you use
+
+const signedIn = useRevenueCat(Purchases, {
+  userId: isLoading ? undefined : isAuthenticated ? userId : null,
+  customer: useQuery(api.purchases.customer),
+  refresh: useMutation(api.purchases.refreshPurchases),
+});
 ```
 
-Do this after a purchase, a restore or a login, and when a RevenueCat paywall
-closes. That way your customer isn't stuck waiting for RevenueCat to tell Convex
-about it.
+It logs your user in and out of RevenueCat. It also refreshes Convex after a
+purchase, a restore or a login, so your customer isn't stuck waiting for the
+webhook. Wait for `signedIn` before you show the buy button, so nobody buys
+something on the wrong account.
+
+On web and in Expo Go, RevenueCat's SDK doesn't tell the hook about a purchase,
+so there your customer waits for the webhook. That takes a second or two.
+
+If your Expo app uses CocoaPods, which is the default in SDK 58, install
+`react-native-purchases@11`. Version 12 only works with Swift packages.
 
 ## Methods
 

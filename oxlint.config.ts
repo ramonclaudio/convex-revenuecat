@@ -5,7 +5,7 @@ export default defineConfig({
   categories: { correctness: "error" },
   options: { typeAware: true },
   rules: {
-    "no-console": ["error", { allow: ["error"] }],
+    "no-console": ["error", { allow: ["warn", "error"] }],
     "typescript/ban-ts-comment": "error",
   },
   ignorePatterns: ["**/_generated"],
