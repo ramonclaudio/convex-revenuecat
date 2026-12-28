@@ -1,7 +1,7 @@
 {
   "functions": "example/convex",
-  "codegen": {
-    "legacyComponentApi": false
+  "aiFiles": {
+    "enabled": false
   },
   "$schema": "./node_modules/convex/schemas/convex.schema.json"
 }

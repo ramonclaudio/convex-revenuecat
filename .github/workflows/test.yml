@@ -34,9 +34,16 @@ jobs:
           npm ci
           npm run build
 
-      - name: Publish package for testing branch
-        if: matrix.node-version == '26.x'
-        run: npx pkg-pr-new publish || echo "pkg-pr-new failed"
-
       - name: Validate
         run: npm run validate
+
+      - name: Run on a real backend and check the generated code
+        if: matrix.node-version == '26.x'
+        env:
+          CONVEX_AGENT_MODE: anonymous
+          CONVEX_DISABLE_TELEMETRY: "1"
+        run: |
+          npm run test:live
+          npx convex init
+          npm run build:codegen
+          git diff --exit-code

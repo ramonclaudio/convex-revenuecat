@@ -1,412 +1,296 @@
-import { v } from "convex/values";
-import { mutation } from "./_generated/server.js";
-import type { OwnershipType, PeriodType, Store } from "./types.js";
+import { compareValues, type Infer, v } from "convex/values";
+import { internal } from "./_generated/api.js";
 import {
-  fireTransitionHooks,
-  resolveHooks,
-  snapshotEntitlements,
-} from "./transitions.js";
-import { deriveWillRenew } from "./handlers.js";
+  env,
+  internalAction,
+  internalMutation,
+  type MutationCtx,
+} from "./_generated/server.js";
+import { deleteLegacy, legacyEntitlements } from "./legacy.js";
+import {
+  lookUpNames,
+  type Names,
+  readAliases,
+  readCustomer,
+  RevenueCatError,
+  withNames,
+} from "./revenuecat.js";
+import { names, snapshot } from "./schema.js";
+import {
+  isAnonymous,
+  lastRead,
+  NEVER,
+  nextSlot,
+  readOf,
+  scheduleRead,
+  SPACING,
+  subscriberOf,
+  succeeded,
+} from "./tables.js";
 
-const hooksValidator = v.optional(
-  v.object({
-    onEntitlementActivated: v.optional(v.string()),
-    onEntitlementDeactivated: v.optional(v.string()),
-  }),
-);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const EVENT_GAP = 250;
+const AFTER_EXPIRY = 1_000;
+const RECHECK = 7 * 24 * HOUR;
+const OUTAGE_GRACE = 72 * HOUR;
+/** RevenueCat's API can lag behind its webhooks, so it's read again after one. */
+const CHECKS = [5_000, 30_000];
+const NOT_FOUND_ATTEMPTS = 5;
+const MAX_NAMES = 1_024;
 
-const KNOWN_STORES = new Set<Store>([
-  "APP_STORE",
-  "MAC_APP_STORE",
-  "PLAY_STORE",
-  "AMAZON",
-  "STRIPE",
-  "PROMOTIONAL",
-  "RC_BILLING",
-  "EXTERNAL",
-  "PADDLE",
-  "TEST_STORE",
-  "GALAXY",
-  "ROKU",
-  "UNKNOWN_STORE",
-]);
-
-const mapStore = (s: string): Store => {
-  const upper = s.toUpperCase();
-  const candidate = upper === "UNKNOWN" ? "UNKNOWN_STORE" : upper;
-  return KNOWN_STORES.has(candidate as Store)
-    ? (candidate as Store)
-    : "UNKNOWN_STORE";
-};
-
-const mapEnvironment = (sandbox: boolean) =>
-  sandbox ? ("SANDBOX" as const) : ("PRODUCTION" as const);
-
-const KNOWN_PERIOD_TYPES = new Set<PeriodType>([
-  "TRIAL",
-  "INTRO",
-  "NORMAL",
-  "PROMOTIONAL",
-  "PREPAID",
-]);
-const mapPeriodType = (s: string): PeriodType => {
-  const upper = s.toUpperCase() as PeriodType;
-  return KNOWN_PERIOD_TYPES.has(upper) ? upper : "NORMAL";
-};
-
-const KNOWN_OWNERSHIP_TYPES = new Set<OwnershipType>([
-  "PURCHASED",
-  "FAMILY_SHARED",
-  "UNKNOWN",
-]);
-const mapOwnership = (s?: string): OwnershipType | undefined => {
-  if (!s) return undefined;
-  const upper = s.toUpperCase() as OwnershipType;
-  return KNOWN_OWNERSHIP_TYPES.has(upper) ? upper : undefined;
-};
-
-function parseDate(d: string | null | undefined): number | undefined {
-  if (!d) return undefined;
-  const ms = new Date(d).getTime();
-  return isNaN(ms) ? undefined : ms;
+export async function requestRead(
+  ctx: MutationCtx,
+  appUserId: string,
+  newsAt = Date.now(),
+): Promise<void> {
+  const row = await readOf(ctx, appUserId);
+  if (row?.deleted && !isAnonymous(appUserId)) return;
+  await scheduleRead(ctx, appUserId, nextSlot(row, EVENT_GAP), {
+    newsAt: Math.max(newsAt, row?.newsAt ?? 0),
+  });
 }
 
-export const ingest = mutation({
-  args: {
-    appUserId: v.string(),
-    subscriber: v.any(),
-    hooks: hooksValidator,
-  },
-  returns: v.object({
-    subscriptions: v.number(),
-    entitlements: v.number(),
-    nonSubscriptions: v.number(),
-  }),
-  handler: async (ctx, args) => {
-    const { appUserId, subscriber } = args;
-    const hooks = resolveHooks(args.hooks);
-    const now = Date.now();
-    let subscriptionCount = 0;
-    let entitlementCount = 0;
-    let nonSubscriptionCount = 0;
+/** Deletes the customer. The mark stays, so a late webhook can't bring them back. */
+export async function forget(
+  ctx: MutationCtx,
+  appUserId: string,
+  dueAt = NEVER,
+): Promise<void> {
+  const subscriber = await subscriberOf(ctx, appUserId);
+  if (subscriber) await ctx.db.delete("subscribers", subscriber._id);
+  await deleteLegacy(ctx, appUserId);
+  await scheduleRead(ctx, appUserId, dueAt, { deleted: true });
+}
 
-    const beforeSnap = hooks
-      ? await snapshotEntitlements(ctx, [appUserId])
-      : undefined;
-
-    const existingCustomer = await ctx.db
-      .query("customers")
-      .withIndex("by_app_user_id", (q) => q.eq("appUserId", appUserId))
-      .first();
-
-    const rawAttrs = subscriber.subscriber_attributes as
-      | Record<string, { value: string; updated_at_ms: number }>
-      | undefined;
-    const mergedAttrs: Record<
-      string,
-      { value: string; updated_at_ms: number }
-    > = { ...existingCustomer?.attributes };
-    if (rawAttrs) {
-      for (const [key, attr] of Object.entries(rawAttrs)) {
-        const a = attr as { value: string; updated_at_ms: number };
-        const existing = mergedAttrs[key];
-        if (!existing || a.updated_at_ms > (existing.updated_at_ms ?? 0)) {
-          mergedAttrs[key] = a;
-        }
+export const read = internalAction({
+  args: { appUserId: v.string(), deleted: v.optional(v.boolean()) },
+  returns: v.null(),
+  handler: async (ctx, { appUserId, deleted }) => {
+    const startedAt = Date.now();
+    try {
+      if (deleted) {
+        const others = await readAliases(env, appUserId);
+        for (const other of [...others, appUserId])
+          await ctx.runMutation(internal.sync.follow, { appUserId, other });
+        return null;
       }
-    }
-
-    const customerPatch = {
-      originalAppUserId: subscriber.original_app_user_id ?? appUserId,
-      attributes: Object.keys(mergedAttrs).length > 0 ? mergedAttrs : undefined,
-      lastSeenAt: parseDate(subscriber.last_seen) ?? now,
-      managementUrl:
-        subscriber.management_url ?? existingCustomer?.managementUrl,
-      updatedAt: now,
-    };
-
-    if (existingCustomer) {
-      await ctx.db.patch(existingCustomer._id, customerPatch);
-    } else {
-      await ctx.db.insert("customers", {
+      const { unnamed, ...rest } = await readCustomer(env, appUserId);
+      const answer = { appUserId, startedAt, ...rest };
+      const unknown: string[] = await ctx.runMutation(internal.sync.save, {
+        ...answer,
+        names: {},
+        unnamed,
+      });
+      if (unknown.length)
+        await ctx.runMutation(internal.sync.save, {
+          ...answer,
+          names: await lookUpNames(env, rest.snapshot, unknown),
+        });
+    } catch (error) {
+      const { status, waitMs } =
+        error instanceof RevenueCatError ? error : { status: 0, waitMs: 0 };
+      console.error(
+        `[revenuecat] ${error instanceof Error ? error.message : String(error)}`,
+      );
+      await ctx.runMutation(internal.sync.fail, {
         appUserId,
-        aliases: [],
-        firstSeenAt: parseDate(subscriber.first_seen) ?? now,
-        ...customerPatch,
+        status,
+        waitMs,
       });
     }
+    return null;
+  },
+});
 
-    const productEntitlements = new Map<string, string[]>();
-    const entitlementState = new Map<
-      string,
-      {
-        productId?: string;
-        isActive: boolean;
-        expiresAtMs?: number;
-        purchasedAtMs?: number;
-        store?: ReturnType<typeof mapStore>;
-        isSandbox: boolean;
-        ownershipType?: ReturnType<typeof mapOwnership>;
-      }
-    >();
+async function store(
+  ctx: MutationCtx,
+  appUserId: string,
+  next: Infer<typeof snapshot>,
+): Promise<boolean> {
+  const row = await subscriberOf(ctx, appUserId);
+  const before =
+    row?.entitlements ?? (await legacyEntitlements(ctx, appUserId));
+  const changed =
+    compareValues(
+      { entitlements: before, subscriptions: row?.subscriptions ?? [] },
+      { entitlements: next.entitlements, subscriptions: next.subscriptions },
+    ) !== 0;
+  if (!row) await ctx.db.insert("subscribers", { appUserId, ...next });
+  else if (changed) await ctx.db.patch("subscribers", row._id, next);
+  if (!env.ON_ACCESS_CHANGE) return changed;
+  const changes = [
+    ...next.entitlements
+      .filter((e) => !before.some((b) => b.id === e.id))
+      .map((e) => ({ ...e, active: true })),
+    ...before
+      .filter((b) => !next.entitlements.some((e) => e.id === b.id))
+      .map((b) => ({ ...b, active: false })),
+  ];
+  for (const { id: entitlementId, ...change } of changes)
+    await succeeded(
+      ctx.runMutation(env.ON_ACCESS_CHANGE, {
+        appUserId,
+        entitlementId,
+        ...change,
+      }),
+    );
+  return changed;
+}
 
-    if (subscriber.entitlements) {
-      for (const [entId, raw] of Object.entries(
-        subscriber.entitlements as Record<string, any>,
-      )) {
-        const ent = raw as {
-          product_identifier?: string;
-          expires_date?: string | null;
-          purchase_date?: string;
-          grace_period_expires_date?: string | null;
-        };
-        const productId = ent.product_identifier;
-        if (productId) {
-          if (!productEntitlements.has(productId))
-            productEntitlements.set(productId, []);
-          productEntitlements.get(productId)!.push(entId);
-        }
-
-        const expiresAtMs = parseDate(ent.expires_date);
-        const gracePeriodExpiresAtMs = parseDate(ent.grace_period_expires_date);
-        const effectiveExpiresAtMs =
-          gracePeriodExpiresAtMs &&
-          (!expiresAtMs || gracePeriodExpiresAtMs > expiresAtMs)
-            ? gracePeriodExpiresAtMs
-            : expiresAtMs;
-        const isActive = !effectiveExpiresAtMs || effectiveExpiresAtMs > now;
-
-        entitlementState.set(entId, {
-          productId,
-          isActive,
-          expiresAtMs: effectiveExpiresAtMs,
-          purchasedAtMs: parseDate(ent.purchase_date),
-          isSandbox: false,
-        });
-      }
+export const save = internalMutation({
+  args: {
+    appUserId: v.string(),
+    startedAt: v.number(),
+    snapshot,
+    names,
+    mergedInto: v.array(v.string()),
+    unnamed: v.optional(v.array(v.string())),
+  },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    const row = await readOf(ctx, args.appUserId);
+    if (!row || row.deleted || row.readAt > args.startedAt) return [];
+    const old = await ctx.db.query("names").first();
+    const known: Names = { ...old?.names, ...args.names };
+    const unknown = (args.unnamed ?? []).filter((id) => !known[id]);
+    if (unknown.length) return unknown;
+    if (Object.keys(args.names).some((id) => !old?.names[id])) {
+      if (old) await ctx.db.delete("names", old._id);
+      const fits = Object.keys(known).length <= MAX_NAMES;
+      await ctx.db.insert("names", { names: fits ? known : args.names });
     }
-
-    if (subscriber.subscriptions) {
-      for (const [productId, raw] of Object.entries(
-        subscriber.subscriptions as Record<string, any>,
-      )) {
-        const s = raw as {
-          store: string;
-          is_sandbox: boolean;
-          period_type: string;
-          expires_date?: string | null;
-          purchase_date?: string;
-          original_purchase_date?: string;
-          store_transaction_id?: string;
-          ownership_type?: string;
-          billing_issues_detected_at?: string | null;
-          grace_period_expires_date?: string | null;
-          auto_resume_date?: string | null;
-          unsubscribe_detected_at?: string | null;
-          refunded_at?: string | null;
-          price?: { amount: number | string; currency: string } | null;
-        };
-
-        const store = mapStore(s.store);
-        const environment = mapEnvironment(s.is_sandbox);
-        const periodType = mapPeriodType(s.period_type);
-        const transactionId = s.store_transaction_id ?? productId;
-        const entIds = productEntitlements.get(productId) ?? [];
-        const ownershipType = mapOwnership(s.ownership_type);
-
-        const priceAmount =
-          typeof s.price?.amount === "string"
-            ? Number(s.price.amount)
-            : s.price?.amount;
-        const priceCurrency = s.price?.currency;
-
-        const existing = await ctx.db
-          .query("subscriptions")
-          .withIndex("by_app_user_product", (q) =>
-            q.eq("appUserId", appUserId).eq("productId", productId),
-          )
-          .first();
-
-        const billingIssueDetectedAt = parseDate(s.billing_issues_detected_at);
-        const unsubscribeDetectedAt = parseDate(s.unsubscribe_detected_at);
-        const expirationAtMs = parseDate(s.expires_date);
-        const autoRenewStatus = deriveWillRenew({
-          periodType,
-          store,
-          expirationAtMs,
-          unsubscribeDetectedAt,
-          billingIssueDetectedAt,
-        });
-
-        const data = {
-          appUserId,
-          productId,
-          kind: "subscription" as const,
-          entitlementIds: entIds.length > 0 ? entIds : undefined,
-          store,
-          environment,
-          periodType,
-          purchasedAtMs: parseDate(s.purchase_date) ?? now,
-          originalPurchasedAtMs: parseDate(s.original_purchase_date),
-          expirationAtMs,
-          isFamilyShare: s.ownership_type === "FAMILY_SHARED",
-          ownershipType,
-          billingIssueDetectedAt,
-          gracePeriodExpirationAtMs: parseDate(s.grace_period_expires_date),
-          autoResumeAtMs: parseDate(s.auto_resume_date),
-          unsubscribeDetectedAt,
-          refundedAtMs: parseDate(s.refunded_at),
-          cancelReason: undefined,
-          autoRenewStatus,
-          priceUsd: priceCurrency === "USD" ? priceAmount : undefined,
-          currency: priceCurrency,
-          priceInPurchasedCurrency: priceAmount,
-          updatedAt: now,
-        };
-
-        if (existing) {
-          await ctx.db.patch(existing._id, data);
-        } else {
-          await ctx.db.insert("subscriptions", {
-            ...data,
-            originalTransactionId: transactionId,
-            transactionId,
-          });
-        }
-        subscriptionCount++;
-
-        for (const entId of entIds) {
-          const d = entitlementState.get(entId);
-          if (d) {
-            d.store = store;
-            d.isSandbox = s.is_sandbox;
-            d.ownershipType = ownershipType;
-          }
-        }
-      }
+    const people = await Promise.all(
+      args.mergedInto.map((id) => readOf(ctx, id)),
+    );
+    for (const appUserId of args.mergedInto)
+      await requestRead(ctx, appUserId, row.newsAt ?? 0);
+    if (people.some((person) => person?.deleted)) {
+      await forget(ctx, args.appUserId);
+      return [];
     }
+    const { entitlements } = args.snapshot;
+    const soonest = Math.min(
+      args.startedAt + RECHECK,
+      ...entitlements.map((e) => (e.expiresAt ?? NEVER) + AFTER_EXPIRY),
+    );
+    const dueAt = !entitlements.length
+      ? NEVER
+      : soonest > args.startedAt
+        ? soonest
+        : args.startedAt + MINUTE;
+    const next = withNames(args.snapshot, known);
+    const changed = await store(ctx, args.appUserId, next);
+    const checks = (changed ? CHECKS.slice(1) : CHECKS)
+      .map((delay) => (row.newsAt ?? 0) + delay)
+      .filter((at) => at > args.startedAt);
+    const free = nextSlot(row, EVENT_GAP);
+    const nextAt = Math.max(Math.min(dueAt, ...checks), free);
+    await scheduleRead(ctx, args.appUserId, nextAt, {
+      readAt: Math.max(args.startedAt, lastRead(row)),
+    });
+    return [];
+  },
+});
 
-    if (subscriber.non_subscriptions) {
-      for (const [productId, rawPurchases] of Object.entries(
-        subscriber.non_subscriptions as Record<string, any>,
-      )) {
-        const purchases = rawPurchases as Array<{
-          id: string;
-          is_sandbox?: boolean;
-          purchase_date?: string;
-          original_purchase_date?: string;
-          store?: string;
-          store_transaction_id?: string;
-          price?: { amount: number | string; currency: string };
-        }>;
-        const entIds = productEntitlements.get(productId) ?? [];
+/** Goes through a deleted customer's IDs: old anonymous ones go too, others are read. */
+export const follow = internalMutation({
+  args: { appUserId: v.string(), other: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { appUserId, other }) => {
+    if (!(await readOf(ctx, appUserId))?.deleted) return null;
+    if (other === appUserId) await scheduleRead(ctx, other, NEVER);
+    else if (!isAnonymous(other)) await requestRead(ctx, other);
+    else if (!isAnonymous(appUserId)) await forget(ctx, other);
+    return null;
+  },
+});
 
-        for (const p of purchases) {
-          const transactionId = p.store_transaction_id ?? p.id;
-          const isSandbox = p.is_sandbox ?? false;
-          const store = p.store
-            ? mapStore(p.store)
-            : ("UNKNOWN_STORE" as const);
-          const priceAmount =
-            typeof p.price?.amount === "string"
-              ? Number(p.price.amount)
-              : p.price?.amount;
-          const priceCurrency = p.price?.currency;
+export const fail = internalMutation({
+  args: {
+    appUserId: v.string(),
+    status: v.number(),
+    waitMs: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { appUserId, status, waitMs }) => {
+    const row = await readOf(ctx, appUserId);
+    if (!row) return null;
+    const subscriber = await subscriberOf(ctx, appUserId);
+    const attempts = row.attempts + 1;
+    const backoff = Math.min(5_000 * 2 ** row.attempts, HOUR);
+    const missing =
+      status === 404 && (row.deleted || attempts >= NOT_FOUND_ATTEMPTS);
+    const wait = missing
+      ? subscriber
+        ? 24 * HOUR
+        : NEVER
+      : Math.max(waitMs, backoff) * (1 + Math.random() / 4);
+    const now = Date.now();
+    const stored =
+      subscriber?.entitlements ?? (await legacyEntitlements(ctx, appUserId));
+    const kept = stored.filter(
+      (e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE > now,
+    );
+    const cutoffs = kept.map((e) => (e.expiresAt ?? NEVER) + OUTAGE_GRACE);
+    const dueAt = Math.min(now + wait, ...cutoffs);
+    await scheduleRead(ctx, appUserId, dueAt, { attempts });
+    if (subscriber || kept.length)
+      await store(ctx, appUserId, {
+        entitlements: kept,
+        subscriptions: subscriber?.subscriptions ?? [],
+      });
+    return null;
+  },
+});
 
-          const existing = await ctx.db
-            .query("subscriptions")
-            .withIndex("by_original_transaction", (q) =>
-              q.eq("originalTransactionId", transactionId),
-            )
-            .first();
+export const refreshAll = internalMutation({
+  args: { cursor: v.optional(v.string()), queued: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor = null, queued = 0 }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("subscribers")
+      .paginate({ cursor, numItems: 200 });
+    const now = Date.now();
+    for (const [i, { appUserId }] of page.entries())
+      await scheduleRead(ctx, appUserId, now + (queued + i) * SPACING);
+    if (!isDone)
+      await ctx.scheduler.runAfter(0, internal.sync.refreshAll, {
+        cursor: continueCursor,
+        queued: queued + page.length,
+      });
+    return null;
+  },
+});
 
-          const data = {
-            appUserId,
-            productId,
-            kind: "consumable" as const,
-            entitlementIds: entIds.length > 0 ? entIds : undefined,
-            store,
-            environment: mapEnvironment(isSandbox),
-            periodType: "NORMAL" as const,
-            purchasedAtMs: parseDate(p.purchase_date) ?? now,
-            originalPurchasedAtMs: parseDate(p.original_purchase_date),
-            expirationAtMs: undefined,
-            isFamilyShare: false,
-            ownershipType: "PURCHASED" as const,
-            priceUsd: priceCurrency === "USD" ? priceAmount : undefined,
-            currency: priceCurrency,
-            priceInPurchasedCurrency: priceAmount,
-            updatedAt: now,
-          };
+export const sweep = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const now = Date.now();
+    const due = await ctx.db
+      .query("reads")
+      .withIndex("by_due_at", (q) => q.lt("dueAt", now - MINUTE))
+      .take(200);
+    for (const [i, { appUserId }] of due.entries())
+      await scheduleRead(ctx, appUserId, now + i * SPACING);
+    return null;
+  },
+});
 
-          if (existing) {
-            await ctx.db.patch(existing._id, data);
-          } else {
-            await ctx.db.insert("subscriptions", {
-              ...data,
-              originalTransactionId: transactionId,
-              transactionId,
-            });
-          }
-          nonSubscriptionCount++;
-
-          for (const entId of entIds) {
-            const d = entitlementState.get(entId);
-            if (d) {
-              d.store = data.store;
-              d.isSandbox = isSandbox;
-              d.ownershipType = d.ownershipType ?? "PURCHASED";
-            }
-          }
-        }
-      }
-    }
-
-    for (const [entitlementId, data] of entitlementState) {
-      const existing = await ctx.db
-        .query("entitlements")
-        .withIndex("by_app_user_entitlement", (q) =>
-          q.eq("appUserId", appUserId).eq("entitlementId", entitlementId),
-        )
-        .first();
-
-      if (existing) {
-        await ctx.db.patch(existing._id, {
-          productId: data.productId ?? existing.productId,
-          isActive: data.isActive,
-          expiresAtMs: data.expiresAtMs,
-          purchasedAtMs: data.purchasedAtMs ?? existing.purchasedAtMs,
-          store: data.store ?? existing.store,
-          isSandbox: data.isSandbox,
-          ownershipType: data.ownershipType ?? existing.ownershipType,
-          updatedAt: now,
-        });
-      } else {
-        await ctx.db.insert("entitlements", {
-          appUserId,
-          entitlementId,
-          productId: data.productId,
-          isActive: data.isActive,
-          expiresAtMs: data.expiresAtMs,
-          purchasedAtMs: data.purchasedAtMs,
-          store: data.store,
-          isSandbox: data.isSandbox,
-          ownershipType: data.ownershipType,
-          updatedAt: now,
-        });
-      }
-      entitlementCount++;
-    }
-
-    if (hooks && beforeSnap) {
-      const afterSnap = await snapshotEntitlements(ctx, [appUserId]);
-      await fireTransitionHooks(ctx, hooks, beforeSnap, afterSnap, "SYNC");
-    }
-
-    return {
-      subscriptions: subscriptionCount,
-      entitlements: entitlementCount,
-      nonSubscriptions: nonSubscriptionCount,
-    };
+export const forgetEvents = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const old = await ctx.db
+      .query("events")
+      .withIndex("by_creation_time", (q) =>
+        q.lt("_creationTime", Date.now() - 30 * 24 * HOUR),
+      )
+      .take(1_000);
+    for (const { _id } of old) await ctx.db.delete("events", _id);
+    if (old.length === 1_000)
+      await ctx.scheduler.runAfter(0, internal.sync.forgetEvents, {});
+    return null;
   },
 });

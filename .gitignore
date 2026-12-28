@@ -1,35 +1,17 @@
-# Dependencies
 node_modules
-
-# Build output
 dist
-dist-ssr
-example/dist/
-*.tsbuildinfo
-
-# Environment
+.live
 .env
-.env.local
 *.local
-
-# IDE
 .DS_Store
 .idea
 .vscode
-
-# Logs
 *.log
-
-# npm pack output
 *.tgz
-
-# Local planning workspace
 plans/
 
-# Auto-generated Convex README
+# Written by Convex
 example/convex/README.md
 
-# Override global gitignore: this repo publishes Convex AI files with the package
+# Override global gitignore
 !AGENTS.md
-!CLAUDE.md
-!skills-lock.json

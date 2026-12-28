@@ -19,9 +19,8 @@ jobs:
       - name: Node setup
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          cache-dependency-path: package-lock.json
           node-version: "26.x"
-          cache: "npm"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Install and build
@@ -42,15 +41,11 @@ jobs:
         id: tag
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$VERSION" == *-alpha* ]]; then
+          if [[ "$VERSION" == *-* ]]; then
             echo "dist_tag=alpha" >> "$GITHUB_OUTPUT"
           else
             echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish
-        run:
-          npm publish --provenance --access public --tag ${{
-          steps.tag.outputs.dist_tag }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Stage for approval on npm
+        run: npm stage publish --tag ${{ steps.tag.outputs.dist_tag }}

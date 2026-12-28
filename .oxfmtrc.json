@@ -1,16 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "trailingComma": "all",
   "proseWrap": "always",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": [
-    "dist/",
-    "example/dist/",
-    "example/convex/_generated/",
-    ".agents/skills/",
-    ".claude/skills/",
-    "AGENTS.md",
-    "CLAUDE.md"
-  ]
+  "ignorePatterns": ["example/convex/_generated/"]
 }

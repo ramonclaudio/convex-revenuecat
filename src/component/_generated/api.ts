@@ -8,22 +8,14 @@
  * @module
  */
 
-import type * as cleanup from "../cleanup.js";
 import type * as crons from "../crons.js";
-import type * as customers from "../customers.js";
-import type * as entitlements from "../entitlements.js";
-import type * as experiments from "../experiments.js";
-import type * as handlers from "../handlers.js";
-import type * as invoices from "../invoices.js";
+import type * as hooks from "../hooks.js";
+import type * as http from "../http.js";
+import type * as legacy from "../legacy.js";
 import type * as lib from "../lib.js";
-import type * as subscriptions from "../subscriptions.js";
+import type * as revenuecat from "../revenuecat.js";
 import type * as sync from "../sync.js";
-import type * as transfers from "../transfers.js";
-import type * as transitions from "../transitions.js";
-import type * as types from "../types.js";
-import type * as virtualCurrency from "../virtualCurrency.js";
-import type * as webhookEvents from "../webhookEvents.js";
-import type * as webhooks from "../webhooks.js";
+import type * as tables from "../tables.js";
 
 import type {
   ApiFromModules,
@@ -33,22 +25,14 @@ import type {
 import { anyApi, componentsGeneric } from "convex/server";
 
 const fullApi: ApiFromModules<{
-  cleanup: typeof cleanup;
   crons: typeof crons;
-  customers: typeof customers;
-  entitlements: typeof entitlements;
-  experiments: typeof experiments;
-  handlers: typeof handlers;
-  invoices: typeof invoices;
+  hooks: typeof hooks;
+  http: typeof http;
+  legacy: typeof legacy;
   lib: typeof lib;
-  subscriptions: typeof subscriptions;
+  revenuecat: typeof revenuecat;
   sync: typeof sync;
-  transfers: typeof transfers;
-  transitions: typeof transitions;
-  types: typeof types;
-  virtualCurrency: typeof virtualCurrency;
-  webhookEvents: typeof webhookEvents;
-  webhooks: typeof webhooks;
+  tables: typeof tables;
 }> = anyApi as any;
 
 /**
