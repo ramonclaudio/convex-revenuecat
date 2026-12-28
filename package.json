@@ -1,6 +1,6 @@
 {
   "name": "convex-revenuecat",
-  "description": "RevenueCat for Convex. Know who has access, live in your database, with no runtime dependencies.",
+  "description": "RevenueCat for Convex. In-app purchases, subscriptions and entitlements in your own database, kept up to date by webhooks. Works with Expo, React Native, SwiftUI and Kotlin.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ramonclaudio/convex-revenuecat.git"
@@ -25,15 +25,17 @@
     "subscriptions",
     "entitlements",
     "in-app-purchases",
+    "iap",
+    "payments",
+    "paywall",
+    "webhooks",
     "expo",
     "react-native",
-    "iap",
-    "webhooks",
-    "gdpr",
-    "typescript",
-    "realtime",
-    "backend",
-    "serverless"
+    "ios",
+    "android",
+    "swiftui",
+    "kotlin",
+    "typescript"
   ],
   "type": "module",
   "sideEffects": false,
