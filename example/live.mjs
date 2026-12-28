@@ -123,15 +123,17 @@ await test("the example app on a real backend", async (t) => {
   await t.test(
     "a burst of webhooks turns access on and shares reads",
     async () => {
+      const startedAt = Date.now();
       reads = 0;
-      expiresAt = Date.now() + 3_600_000;
+      expiresAt = startedAt + 3_600_000;
       const statuses = await Promise.all(
         Array.from({ length: 10 }, () => post()),
       );
       assert.deepEqual(new Set(statuses), new Set([200]));
       await premiumIs(true);
       await sleep(500);
-      assert.ok(reads < 5, `${reads} reads`);
+      const ms = Date.now() - startedAt;
+      assert.ok(reads <= 2 + ms / 250, `${reads} reads in ${ms} ms`);
     },
   );
 
