@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The coins example skipped every sandbox purchase, so people on TestFlight and
+  in App Review bought coins and got none. It now skips only Test Store
+  purchases. If you copied it, change that line in your app too.
+
 ## [0.4.1] - 2026-12-28
 
 ### Fixed

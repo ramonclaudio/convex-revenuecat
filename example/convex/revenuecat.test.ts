@@ -27,7 +27,7 @@ test("coins follow purchases and refunds, in any order", async () => {
         type,
         app_user_id: "demo-user",
         product_id: "coins_100",
-        environment: "PRODUCTION",
+        store: "APP_STORE",
         ...fields,
       },
     });
@@ -37,7 +37,7 @@ test("coins follow purchases and refunds, in any order", async () => {
       return rows.reduce((sum, row) => sum + row.coins, 0);
     });
   await send("NON_RENEWING_PURCHASE");
-  await send("NON_RENEWING_PURCHASE", { environment: "SANDBOX" });
+  await send("NON_RENEWING_PURCHASE", { store: "TEST_STORE" });
   await send("RENEWAL", { product_id: "pro_monthly" });
   expect(await balance()).toBe(100);
   await send("CANCELLATION");
