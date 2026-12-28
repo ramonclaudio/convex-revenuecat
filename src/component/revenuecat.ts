@@ -1,11 +1,9 @@
-import type { Infer } from "convex/values";
-import type { snapshot } from "./schema.js";
+import type { env } from "./_generated/server.js";
+import type { Customer, Names } from "./schema.js";
 import { isAnonymous } from "./tables.js";
 
-export type Names = Record<string, string>;
-type Snapshot = Infer<typeof snapshot>;
 type Page<T> = { items: T[]; next_page?: string | null };
-type Credentials = { API_KEY: string; PROJECT_ID: string };
+type Credentials = Pick<typeof env, "API_KEY" | "PROJECT_ID">;
 
 type ApiEntitlement = { entitlement_id: string; expires_at: number | null };
 type ApiSubscription = {
@@ -85,7 +83,7 @@ export async function readAliases(
 export async function readCustomer(
   env: Credentials,
   appUserId: string,
-): Promise<{ snapshot: Snapshot; unnamed: string[]; mergedInto: string[] }> {
+): Promise<{ snapshot: Customer; unnamed: string[]; mergedInto: string[] }> {
   const now = Date.now();
   const path = customerPath(env, appUserId);
   const [active, subscriptions, aliases] = await Promise.all([
@@ -152,7 +150,7 @@ export async function readCustomer(
 /** Asks RevenueCat for the names apps use. IDs it no longer has are left out. */
 export async function lookUpNames(
   env: Credentials,
-  { subscriptions }: Snapshot,
+  { subscriptions }: Customer,
   ids: string[],
 ): Promise<Names> {
   const names: Names = {};
@@ -176,7 +174,7 @@ export async function lookUpNames(
   return names;
 }
 
-export const withNames = (customer: Snapshot, names: Names): Snapshot => ({
+export const withNames = (customer: Customer, names: Names): Customer => ({
   entitlements: customer.entitlements.map((e) => ({
     ...e,
     id: names[e.id] ?? e.id,

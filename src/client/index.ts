@@ -4,19 +4,19 @@ import type {
   GenericQueryCtx,
 } from "convex/server";
 import type { ComponentApi } from "../component/_generated/component.js";
+import type { Customer } from "../component/schema.js";
 
 export { accessChangeArgs, eventArgs } from "../component/hooks.js";
-export { snapshot as vCustomer } from "../component/schema.js";
+export {
+  type Customer,
+  type Entitlement,
+  snapshot as vCustomer,
+  type Subscription,
+} from "../component/schema.js";
 
 type QueryCtx = Pick<GenericQueryCtx<GenericDataModel>, "runQuery">;
 type MutationCtx = Pick<GenericMutationCtx<GenericDataModel>, "runMutation">;
 type User = { appUserId: string };
-
-export type Customer = NonNullable<
-  ComponentApi["lib"]["getCustomer"]["_returnType"]
->;
-export type Entitlement = Customer["entitlements"][number];
-export type Subscription = Customer["subscriptions"][number];
 
 export class RevenueCat {
   constructor(private readonly component: ComponentApi) {}

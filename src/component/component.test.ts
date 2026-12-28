@@ -1,11 +1,11 @@
 import { convexTest } from "convex-test";
 import { anyApi, createFunctionHandle } from "convex/server";
-import { type Infer, v } from "convex/values";
+import { v } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api.js";
 import { internalMutation } from "./_generated/server.js";
 import { accessChangeArgs, eventArgs } from "./hooks.js";
-import schema, { snapshot as answer } from "./schema.js";
+import schema, { type Customer as Answer } from "./schema.js";
 
 const modules = import.meta.glob("./**/*.*s");
 const HOUR = 3_600_000;
@@ -160,11 +160,7 @@ const customerOf = (t: Test) =>
   t.query(api.lib.getCustomer, { appUserId: "ann" });
 
 /** Saves an answer from RevenueCat, as a read that started at `startedAt` does. */
-const save = (
-  t: Test,
-  startedAt: number,
-  snapshot: Partial<Infer<typeof answer>>,
-) =>
+const save = (t: Test, startedAt: number, snapshot: Partial<Answer>) =>
   t.mutation(internal.sync.save, {
     appUserId: "ann",
     startedAt,

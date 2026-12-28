@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api.js";
 import { env, httpAction, internalMutation } from "./_generated/server.js";
+import { eventArgs } from "./hooks.js";
 import { requestRead } from "./sync.js";
 import { isAnonymous, succeeded } from "./tables.js";
 
@@ -96,7 +97,7 @@ function customersToRead(event: Event): Set<string> {
 }
 
 export const receive = internalMutation({
-  args: { event: v.any() },
+  args: eventArgs,
   returns: v.boolean(),
   handler: async (ctx, { event }) => {
     const seen = await ctx.db

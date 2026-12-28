@@ -1,4 +1,4 @@
-import { compareValues, type Infer, v } from "convex/values";
+import { compareValues, v } from "convex/values";
 import { internal } from "./_generated/api.js";
 import {
   env,
@@ -9,13 +9,12 @@ import {
 import { deleteLegacy, legacyEntitlements } from "./legacy.js";
 import {
   lookUpNames,
-  type Names,
   readAliases,
   readCustomer,
   RevenueCatError,
   withNames,
 } from "./revenuecat.js";
-import { names, snapshot } from "./schema.js";
+import { type Customer, type Names, names, snapshot } from "./schema.js";
 import {
   isAnonymous,
   lastRead,
@@ -77,7 +76,7 @@ export const read = internalAction({
       }
       const { unnamed, ...rest } = await readCustomer(env, appUserId);
       const answer = { appUserId, startedAt, ...rest };
-      const unknown: string[] = await ctx.runMutation(internal.sync.save, {
+      const unknown = await ctx.runMutation(internal.sync.save, {
         ...answer,
         names: {},
         unnamed,
@@ -106,7 +105,7 @@ export const read = internalAction({
 async function store(
   ctx: MutationCtx,
   appUserId: string,
-  next: Infer<typeof snapshot>,
+  next: Customer,
 ): Promise<boolean> {
   const row = await subscriberOf(ctx, appUserId);
   const before =
