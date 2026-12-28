@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-28
+
+Only the README and the npm page changed. The code is the same as 0.4.2.
+
+### Changed
+
+- The README and the npm page now start with what the component is for, in-app
+  purchases and subscriptions, and say that it works with Expo, React Native,
+  SwiftUI and Kotlin.
+
+### Fixed
+
+- The README said the webhook takes a second or two on the web and in Expo Go.
+  It usually takes a few seconds, but it can take up to a minute.
+
 ## [0.4.2] - 2026-12-28
 
 ### Added
