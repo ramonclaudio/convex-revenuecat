@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
 ### Fixed
 
 - When many webhooks for one customer arrive at the same moment, the component
