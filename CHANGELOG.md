@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When many webhooks for one customer arrive at the same moment, the component
+  now tries again before it answers with an error. Before, RevenueCat had to
+  send some of them again, so `ON_EVENT` could run late.
+
 ## [0.4.0] - 2026-12-27
 
 0.3 worked out who has access by adding up webhook events. When an event was

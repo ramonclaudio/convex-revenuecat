@@ -147,8 +147,10 @@ http.route({
     if (typeof event?.id !== "string")
       return new Response(null, { status: 400 });
     const { subscriber_attributes: _, ...rest } = event;
-    const handled = await ctx.runMutation(internal.http.receive, {
-      event: rest,
+    const save = () => ctx.runMutation(internal.http.receive, { event: rest });
+    const handled = await save().catch(async () => {
+      await new Promise((done) => setTimeout(done, 200 + Math.random() * 800));
+      return await save();
     });
     return new Response(null, { status: handled ? 200 : 500 });
   }),
