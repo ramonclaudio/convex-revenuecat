@@ -2,35 +2,50 @@
 
 ## [Unreleased]
 
-A rewrite. 0.3 worked out who has access from webhook events, so one late event
-could lock out someone who was still paying. The component now asks RevenueCat
-and stores the answer. It has four methods instead of 31, no runtime
-dependencies, and takes up about 140 kB instead of 570 kB.
+0.3 worked out who has access by adding up webhook events. When an event was
+late, out of order or missing, people who were still paying could be locked out,
+and people whose access had ended could keep it. 0.4 asks RevenueCat instead and
+stores its answer.
 
-### Upgrade notes
+That needed a new design, so this release breaks existing setups. In return,
+there are four methods instead of 31, no runtime dependencies, and the package
+takes up about 140 kB instead of 570 kB.
 
-- This release breaks existing setups. [Upgrading from 0.3](docs/upgrading.md)
-  has every step and what replaces each old method.
-- Create a RevenueCat v2 secret API key and look up your project ID first.
-  Convex refuses the deploy until both are set.
-- `convex` 1.52 or later (was 1.35.1) and Node.js 22 or later (was 20) are
-  required.
-- Nobody loses access while you upgrade. Each customer keeps their old access
-  until they have been read from RevenueCat, and anyone 0.3 locked out by
-  mistake gets it back.
+### What to expect
+
+- Nothing changes until you upgrade. A `^0.3.2` range doesn't include 0.4.0, and
+  if you update without following the guide, Convex refuses the deploy and your
+  live app keeps running.
+- Nobody loses valid access while you upgrade. Each customer keeps their old
+  access until the component has read them from RevenueCat, at about 7,000
+  customers an hour. New purchases don't wait for that.
+- Some people's access can change once they have been read. Anyone 0.3 locked
+  out by mistake gets back in, and anyone it let in by mistake loses access.
+- The component now calls RevenueCat's API, so it needs an API key. The upgrade
+  uses about half of RevenueCat's limit of 480 requests a minute.
+- Invoices, transfers, experiments, consumables and virtual currency are no
+  longer stored, because they don't decide who has access. If you use them, save
+  what you need from `ON_EVENT` in your own tables. Customer attributes aren't
+  stored or passed on, because they often hold personal data.
 - Your old data stays until you delete it with `legacy:purge`, so you can still
   go back to 0.3.2.
-- Invoices, transfers, experiments, consumables and virtual currency are no
-  longer stored. If you use them, save what you need from `ON_EVENT` in your own
-  tables.
+
+### How to upgrade
+
+[The upgrade guide](docs/upgrading.md) has every step and what replaces each old
+method. It also works for 0.1 and 0.2. You need:
+
+- `convex` 1.52 or later (was 1.35.1) and Node.js 22 or later (was 20).
+- A RevenueCat v2 secret API key and your project ID.
 
 ### Changed
 
-- All settings moved to `convex.config.ts`. The component serves the webhook
-  itself, so `registerRoutes` and `httpHandler` are gone. The URL stays the same
-  unless you passed your own `path`.
+- All settings moved to `convex.config.ts`, because the component now serves the
+  webhook itself. `registerRoutes` and `httpHandler` are gone. The URL stays the
+  same unless you passed your own `path`.
 - `getCustomer` returns the customer's active entitlements and all their
-  subscriptions, instead of a stored profile.
+  subscriptions, instead of a stored profile. That one answer replaces most of
+  the old methods.
 - `deleteCustomer` returns `null` instead of counts, works from a mutation, and
   also deletes data under the anonymous ID someone had before logging in.
 - `ON_ACCESS_CHANGE` replaces `onEntitlementActivated` and
@@ -77,7 +92,7 @@ dependencies, and takes up about 140 kB instead of 570 kB.
 - `redactPayload`, `getAppUserId` and `decodeSubscriberAttributes`. Webhook
   payloads and customer attributes are no longer stored.
 - `willRenew`, `wasInTrialEver`, `onCustomerDeleted` and the queries for the
-  data listed in the upgrade notes.
+  data listed under What to expect.
 - Source maps.
 
 ### Security
