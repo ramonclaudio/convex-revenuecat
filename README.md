@@ -133,7 +133,9 @@ export const refreshPurchases = mutation({
 });
 ```
 
-Then in your app it's just `useQuery(api.purchases.isPremium)`.
+Then in your app it's just `useQuery(api.purchases.isPremium)`. If a mutation is
+something people pay for, call `hasEntitlement` at the start of it too, because
+hiding a button in your app doesn't stop anyone.
 
 **Use the same user ID everywhere.** Whatever ID your app gives to
 `Purchases.logIn()` is the one to use as `appUserId`. Always read it from
@@ -174,6 +176,10 @@ so there your customer waits for the webhook. That takes a second or two.
 
 If your Expo app uses CocoaPods, which is the default in SDK 58, install
 `react-native-purchases@11`. Version 12 only works with Swift packages.
+
+**SwiftUI, Kotlin or anything else.** Log in to RevenueCat with your user's ID
+and call `refreshPurchases` after a login, a purchase or a restore.
+[Here's the code](docs/swift-and-kotlin.md).
 
 ## Methods
 
@@ -251,13 +257,22 @@ await component.setCustomer(t, "user1", {
 });
 ```
 
+## Go live
+
+- Set the three values again with `npx convex env set --prod`, and create
+  another webhook in RevenueCat for your production URL.
+- Let that webhook send sandbox purchases too. TestFlight and App Review use
+  your live app, but what they buy is a sandbox purchase. That's also why you
+  shouldn't lock out `isSandbox` customers in production.
+- Use your App Store and Google Play keys in release builds. RevenueCat's SDK
+  crashes on purpose if it finds a Test Store key in one.
+
 ## Good to know
 
 - When a subscription runs out, access stops about a second later.
 - If RevenueCat is down, your customers keep their access for up to three more
   days.
-- Test purchases give access too, so check `isSandbox` if you need to tell them
-  apart.
+- Test purchases give access too. `isSandbox` tells you which ones they are.
 - RevenueCat can also sign its messages. If you want the component to check
   that, turn on HMAC signing for the webhook and add `SIGNING_SECRET` to `env`
   like the other values.
@@ -265,6 +280,7 @@ await component.setCustomer(t, "user1", {
 ## More
 
 - [How it works](docs/how-it-works.md)
+- [SwiftUI and Kotlin](docs/swift-and-kotlin.md)
 - [Upgrading from 0.3 or earlier](docs/upgrading.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)

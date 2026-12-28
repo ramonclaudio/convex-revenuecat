@@ -8,6 +8,7 @@
   logs your user in to RevenueCat and refreshes Convex when the phone and Convex
   don't agree on what they have. RevenueCat sends no webhook when someone buys
   first and logs in after, so before this you had to remember to refresh.
+- Guides for SwiftUI and Kotlin apps, and for going live.
 
 ### Changed
 
