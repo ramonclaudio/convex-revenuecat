@@ -12,10 +12,7 @@ Say which version is affected, what an attacker could do and how to reproduce
 it. Leave out real keys, `REVENUECAT_WEBHOOK_AUTH` values and customer IDs, and
 only test on deployments you control.
 
-I confirm receipt within 3 business days and tell you within 7 whether I can
-reproduce it. Critical and high-severity issues get a release as soon as a fix
-is ready. Details are published in a GitHub advisory with a CVE once the fix
-ships, or after 90 days. You're credited unless you'd rather not be.
+I'll try to read it and get back to you within 7 days.
 
 ## Scope
 
